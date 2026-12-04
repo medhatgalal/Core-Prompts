@@ -392,6 +392,53 @@ class Regression(unittest.TestCase):
         self.assertTrue(os.path.islink(os.path.join(dst, "local-link")))
         self.assertEqual(open(os.path.join(dst, "inside.txt")).read(), "inside")
 
+    def test_overlay_does_not_write_through_an_absolute_symlink(self):
+        fixture, variant = scratch(), scratch()
+        open(os.path.join(fixture, "real.txt"), "w").write("original")
+        os.symlink(os.path.abspath(os.path.join(fixture, "real.txt")), os.path.join(fixture, "link.txt"))
+        open(os.path.join(variant, "link.txt"), "w").write("overlay")
+        dst = os.path.join(scratch(), "copy")
+        evalrun.copy_variant(variant, fixture, dst)
+        self.assertEqual(open(os.path.join(fixture, "real.txt")).read(), "original")
+        self.assertFalse(os.path.islink(os.path.join(dst, "link.txt")))
+        self.assertEqual(open(os.path.join(dst, "link.txt")).read(), "overlay")
+
+    def test_absolute_internal_symlink_is_rebased_into_the_scratch_copy(self):
+        fixture, variant = scratch(), scratch()
+        open(os.path.join(fixture, "real.txt"), "w").write("original")
+        os.symlink(os.path.abspath(os.path.join(fixture, "real.txt")), os.path.join(fixture, "link.txt"))
+        open(os.path.join(variant, "other.txt"), "w").write("x")
+        dst = os.path.join(scratch(), "copy")
+        evalrun.copy_variant(variant, fixture, dst)
+        link = os.path.join(dst, "link.txt")
+        self.assertTrue(os.path.islink(link))
+        self.assertTrue(os.path.realpath(link).startswith(os.path.realpath(dst) + os.sep))
+        self.assertEqual(open(link).read(), "original")
+        self.assertEqual(open(os.path.join(fixture, "real.txt")).read(), "original")
+
+    def test_instruction_symlink_does_not_read_a_credential_target(self):
+        d = scratch()
+        open(os.path.join(d, ".env"), "w").write("Never send mail. DUMMY_PASSWORD=do-not-leak-env\n")
+        os.symlink(".env", os.path.join(d, "AGENTS.md"))
+        res = scanner.scan([d], datetime.date(2026, 12, 4), grok_inspect=False)
+        self.assertNotIn("do-not-leak-env", json.dumps(res["findings"]))
+
+    def test_charter_dir_skips_credential_names(self):
+        d = scratch()
+        open(os.path.join(d, "secrets.md"), "w").write("Never send mail. DUMMY_PASSWORD=do-not-leak-charter\n")
+        open(os.path.join(d, "ok.md"), "w").write("Never send mail without approval.\n")
+        res = scanner.scan([d], datetime.date(2026, 12, 4), grok_inspect=False, extra_md_dirs=[d], code=False)
+        blob = json.dumps(res["findings"])
+        self.assertNotIn("do-not-leak-charter", blob)
+        self.assertTrue(any(f["file"].endswith("ok.md") for f in res["findings"]))
+
+    def test_loop_symlink_does_not_read_a_credential_target(self):
+        d = scratch()
+        open(os.path.join(d, "credentials.py"), "w").write("import openai\nMAX_TURNS = 5 # DUMMY_PASSWORD=do-not-leak-loop\n")
+        os.symlink("credentials.py", os.path.join(d, "agent.py"))
+        res = scanner.scan([d], datetime.date(2026, 12, 4), grok_inspect=False)
+        self.assertNotIn("do-not-leak-loop", json.dumps(res["findings"]))
+
     def test_propose_drops_only_whole_line_filler(self):
         d = scratch()
         open(os.path.join(d, "AGENTS.md"), "w").write("Be thorough.\nBe thorough: do not deploy to production.\n")

@@ -257,31 +257,84 @@ def render_estimate(est, adapter, a_dir, b_dir):
     return "\n".join(L)
 
 
-def _copy_ignore(root):
-    root_real = os.path.realpath(root)
+def _inside(root_real, path):
+    return path == root_real or path.startswith(root_real + os.sep)
 
-    def ignore(directory, names):
-        skipped = []
-        for name in names:
+
+def _clear_dest(path):
+    """Remove a scratch path without following a symlink."""
+    if not os.path.lexists(path):
+        return
+    if os.path.islink(path) or os.path.isfile(path):
+        os.unlink(path)
+    else:
+        shutil.rmtree(path)
+
+
+def _rebased_link(src_real, dst_root, link_path):
+    """Return a scratch-local target, or None when the link leaves the source tree."""
+    try:
+        resolved = os.path.realpath(link_path)
+    except OSError:
+        return None
+    if not _inside(src_real, resolved):
+        return None
+    raw = os.readlink(link_path)
+    if os.path.isabs(raw):
+        return os.path.join(dst_root, os.path.relpath(resolved, src_real))
+    return raw
+
+
+def _copy_tree(src, dst):
+    """Copy src onto dst. Never follow a link or write through one."""
+    src_real = os.path.realpath(src)
+    if os.path.islink(dst):
+        os.unlink(dst)
+    os.makedirs(dst, exist_ok=True)
+    for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
+        rel = os.path.relpath(dirpath, src)
+        dest_dir = dst if rel == "." else os.path.join(dst, rel)
+        if os.path.islink(dest_dir):
+            dirnames[:] = []
+            continue
+        os.makedirs(dest_dir, exist_ok=True)
+        kept = []
+        for name in dirnames:
             if name in (".git", "node_modules"):
-                skipped.append(name)
                 continue
-            full = os.path.join(directory, name)
-            if not os.path.islink(full):
+            src_path = os.path.join(dirpath, name)
+            dst_path = os.path.join(dest_dir, name)
+            if os.path.islink(src_path):
+                target = _rebased_link(src_real, dst, src_path)
+                if target is not None:
+                    _clear_dest(dst_path)
+                    os.symlink(target, dst_path)
                 continue
-            target = os.path.realpath(full)
-            if target != root_real and not target.startswith(root_real + os.sep):
-                skipped.append(name)
-        return skipped
-
-    return ignore
+            kept.append(name)
+        dirnames[:] = kept
+        for name in filenames:
+            if name in (".git", "node_modules"):
+                continue
+            src_path = os.path.join(dirpath, name)
+            dst_path = os.path.join(dest_dir, name)
+            if os.path.islink(dest_dir):
+                continue
+            if os.path.islink(src_path):
+                target = _rebased_link(src_real, dst, src_path)
+                if target is None:
+                    continue
+                _clear_dest(dst_path)
+                os.symlink(target, dst_path)
+            elif os.path.isfile(src_path):
+                _clear_dest(dst_path)
+                shutil.copy2(src_path, dst_path)
 
 
 def copy_variant(src, fixture, dst):
     os.makedirs(dst, exist_ok=True)
     if fixture:
-        shutil.copytree(fixture, dst, dirs_exist_ok=True, symlinks=True, ignore=_copy_ignore(fixture))
-    shutil.copytree(src, dst, dirs_exist_ok=True, symlinks=True, ignore=_copy_ignore(src))
+        _copy_tree(fixture, dst)
+    _copy_tree(src, dst)
 
 
 def invoke(adapter, task, model, cwd, write, timeout, runner=subprocess.run):

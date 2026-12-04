@@ -87,6 +87,21 @@ def sensitive_name(name):
     return any(fnmatch.fnmatch(name.lower(), pat) for pat in SKIP_FILE_PAT)
 
 
+def sensitive_path(path):
+    """True when path, or the target of a symlink, has a credential-like component."""
+    candidates = [path]
+    if os.path.islink(path):
+        try:
+            candidates.append(os.path.realpath(path))
+        except OSError:
+            return True
+    for candidate in candidates:
+        for part in os.path.normpath(candidate).split(os.sep):
+            if part and sensitive_name(part):
+                return True
+    return False
+
+
 def discover(roots, include_third_party=False, extra_md_dirs=()):
     seen, out = set(), []
     for root in roots:
@@ -98,6 +113,8 @@ def discover(roots, include_third_party=False, extra_md_dirs=()):
                     # allow SKILL.md etc. that merely contain 'token' in path? no: name only
                     continue
                 full = os.path.join(dp, fn)
+                if sensitive_path(full):
+                    continue
                 rel = os.path.relpath(full, root).replace(os.sep, "/")
                 m = match_surface(rel)
                 if m and not include_third_party and any(fr in full for fr in THIRD_PARTY_FRAGMENTS):
@@ -118,10 +135,19 @@ def discover(roots, include_third_party=False, extra_md_dirs=()):
     for d in extra_md_dirs:  # bot charters etc.: every *.md is an always-loaded profile
         d = os.path.abspath(d)
         for fn in sorted(os.listdir(d)):
+            if sensitive_name(fn) or not fn.endswith(".md"):
+                continue
             full = os.path.join(d, fn)
-            if fn.endswith(".md") and os.path.isfile(full) and os.path.realpath(full) not in seen:
-                seen.add(os.path.realpath(full))
-                out.append({"path": full, "real": os.path.realpath(full), "root": d, "rel": fn, "harness": "grok-bot", "role": "profile"})
+            if sensitive_path(full) or not os.path.isfile(full):
+                continue
+            try:
+                real = os.path.realpath(full)
+                if real in seen or not os.path.isfile(real) or os.path.getsize(real) > MAX_BYTES:
+                    continue
+            except OSError:
+                continue
+            seen.add(real)
+            out.append({"path": full, "real": real, "root": d, "rel": fn, "harness": "grok-bot", "role": "profile"})
     return out
 
 

@@ -78,7 +78,13 @@ def discover_code(roots, skip_dirs, seen_real, max_files=2000, skip_file_pats=()
                 if any(fnmatch.fnmatch(fn.lower(), pat) for pat in skip_file_pats):
                     continue
                 full = os.path.join(dp, fn)
-                real = os.path.realpath(full)
+                try:
+                    real = os.path.realpath(full)
+                except OSError:
+                    continue
+                if any(part and any(fnmatch.fnmatch(part.lower(), pat) for pat in skip_file_pats)
+                       for part in os.path.normpath(real).split(os.sep)):
+                    continue
                 if real in seen_real or not os.path.isfile(real):
                     continue
                 try:
