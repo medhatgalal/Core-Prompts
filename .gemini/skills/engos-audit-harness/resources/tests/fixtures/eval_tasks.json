@@ -1,0 +1,3 @@
+{"version":1,"name":"fixture-eval","model":"m","tasks":[
+ {"id":"t1","prompt":"What is the answer?","timeout_s":30,"check":{"type":"contains","value":"42"},"notes":"fixture"},
+ {"id":"t2","prompt":"Cite the source id","check":{"type":"all_of","checks":[{"type":"contains","value":"SOURCES-0016"},{"type":"not_contains","value":"error"}]}}]}
