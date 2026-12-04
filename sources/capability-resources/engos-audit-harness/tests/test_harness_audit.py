@@ -320,6 +320,7 @@ class EvalRun(unittest.TestCase):
         g = evalrun.cmd_grok("p", "m", "/w", 5, False)
         self.assertIn("--tools", g)
         self.assertNotIn("run_terminal_cmd", " ".join(g))
+        self.assertNotIn("--trust", g)
         self.assertIn("--sandbox", evalrun.cmd_codex("p", None, "/w", 5, False))
 
     def test_parsers(self):
