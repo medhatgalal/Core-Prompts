@@ -10,7 +10,7 @@ Four classes (same as the prompt-audit / harness-audit material):
   C measured value (cap, threshold: keep only with a recorded measurement)
   D fact or boundary the model cannot supply (KEEP; safety boundaries always stay)
 """
-import ast, os, re
+import ast, fnmatch, os, re
 
 CODE_EXT = {".py": "py", ".ts": "ts", ".tsx": "ts", ".js": "ts", ".mjs": "ts", ".mts": "ts", ".cjs": "ts"}
 SDK_SNIFF = re.compile(
@@ -64,7 +64,7 @@ def snippet(s, n=110):
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
-def discover_code(roots, skip_dirs, seen_real, max_files=2000):
+def discover_code(roots, skip_dirs, seen_real, max_files=2000, skip_file_pats=()):
     out = []
     for root in roots:
         root = os.path.abspath(root)
@@ -73,6 +73,9 @@ def discover_code(roots, skip_dirs, seen_real, max_files=2000):
             for fn in fns:
                 ext = os.path.splitext(fn)[1]
                 if ext not in CODE_EXT or fn.endswith((".d.ts", ".min.js")):
+                    continue
+                # Same credential-name exclusions as the instruction scanner, before any read.
+                if any(fnmatch.fnmatch(fn.lower(), pat) for pat in skip_file_pats):
                     continue
                 full = os.path.join(dp, fn)
                 real = os.path.realpath(full)

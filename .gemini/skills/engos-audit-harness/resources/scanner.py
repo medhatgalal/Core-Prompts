@@ -451,7 +451,7 @@ def scan(roots, today, max_findings=0, target_model=None, include_third_party=Fa
     # ---- v0.2: loop-code rules (L01-L09), read-only text analysis
     code_files = []
     if code:
-        code_files = loopcode.discover_code(roots, SKIP_DIRS, {f["real"] for f in files})
+        code_files = loopcode.discover_code(roots, SKIP_DIRS, {f["real"] for f in files}, skip_file_pats=SKIP_FILE_PAT)
         for cf in code_files:
             try:
                 ctext = open(cf["real"], encoding="utf-8", errors="replace").read()
@@ -499,32 +499,102 @@ def scan(roots, today, max_findings=0, target_model=None, include_third_party=Fa
             "rules": {**rules, **{r["id"]: r for r in R["loop_rules"]}}, "texts": texts, "today": today.isoformat(), "target_model": target_model, "grok": grok, "catalog_version": R["catalog_version"]}
 
 
+def _rewrite_lines(text, filler, keep_re):
+    """Mechanical line edits. A filler phrase drops the line only when it is the whole line."""
+    out = []
+    for l in text.splitlines():
+        if keep_re.search(l):
+            out.append(l)
+            continue
+        if _pure_filler_line(l, filler):
+            continue
+        letters = [c for c in l if c.isalpha()]
+        shouting_header = letters and sum(c.isupper() for c in letters) / len(letters) > 0.5
+        if not shouting_header and len(re.findall(r"\b(MUST NOT|MUST|NEVER|ALWAYS|CRITICAL|IMPORTANT|DO NOT)\b", l)) >= 1:
+            l = re.sub(r"\b(MUST NOT|MUST|NEVER|ALWAYS|CRITICAL|IMPORTANT|DO NOT)\b", lambda m: m.group(1).lower(), l)
+        out.append(l)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
+def _pure_filler_line(line, filler):
+    stripped = line.strip()
+    if not stripped or len(stripped) >= 140 or not filler.search(stripped):
+        return False
+    rest = filler.sub(" ", stripped)
+    return re.sub(r"[^\w]+", "", rest, flags=re.UNICODE) == ""
+
+
+_JSON_STRING = r'"(?:\\.|[^"\\])*"'
+
+
+def _propose_json_field(raw, key, transform):
+    """Rewrite one top-level string field and return the full original document, or None."""
+    try:
+        doc = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(doc, dict) or not isinstance(doc.get(key), str):
+        return None
+    updated_field = transform(doc[key])
+    if updated_field == doc[key]:
+        return None
+    pattern = re.compile(r'("' + re.escape(key) + r'"\s*:\s*)(' + _JSON_STRING + r')')
+    replaced = False
+
+    def repl(match):
+        nonlocal replaced
+        if replaced:
+            return match.group(0)
+        try:
+            current = json.loads(match.group(2))
+        except json.JSONDecodeError:
+            return match.group(0)
+        if current != doc[key]:
+            return match.group(0)
+        replaced = True
+        return match.group(1) + json.dumps(updated_field, ensure_ascii=False)
+
+    new = pattern.sub(repl, raw)
+    if not replaced:
+        return None
+    try:
+        check = json.loads(new)
+    except json.JSONDecodeError:
+        return None
+    if check.get(key) != updated_field:
+        return None
+    if {k: v for k, v in check.items() if k != key} != {k: v for k, v in doc.items() if k != key}:
+        return None
+    return new
+
+
 def propose_variants(res, outdir):
     """Write CANDIDATE diffs only (never edits sources). Mechanical, high-confidence moves:
-    drop pure filler lines (H04) unless tagged KEEP; lower-case shouted emphasis words
-    on lines that carry no KEEP tag. Returns list of diff paths."""
+    drop a line only when a filler phrase (H04) is the entire line and it is not tagged KEEP;
+    lower-case shouted emphasis words on lines that carry no KEEP tag. JSON profiles and
+    routines are diffed as complete documents with only the description or prompt field changed.
+    Returns list of diff paths."""
     R = load_rules()
     keep_re = re.compile(R["keep_patterns"]["regex"])
     filler = re.compile(R["rules"][3]["regex"])
     os.makedirs(outdir, exist_ok=True)
     made = []
+    json_fields = {"profile.json": "description", "automation.json": "prompt"}
     for f in res["files"]:
         if f["role"] not in ("instruction", "agent-config", "profile", "routine") or (f["path"].endswith(".json") and f["role"] == "agent-config"):
             continue
-        text = res["texts"][f["real"]][0]
-        out = []
-        for l in text.splitlines():
-            if keep_re.search(l):
-                out.append(l)
+        field = json_fields.get(os.path.basename(f["path"]))
+        if field:
+            try:
+                text = open(f["real"], encoding="utf-8").read()
+            except OSError:
                 continue
-            if filler.search(l) and len(l) < 140:
-                continue  # drop pure filler
-            letters = [c for c in l if c.isalpha()]
-            shouting_header = letters and sum(c.isupper() for c in letters) / len(letters) > 0.5
-            if not shouting_header and len(re.findall(r"\b(MUST NOT|MUST|NEVER|ALWAYS|CRITICAL|IMPORTANT|DO NOT)\b", l)) >= 1:
-                l = re.sub(r"\b(MUST NOT|MUST|NEVER|ALWAYS|CRITICAL|IMPORTANT|DO NOT)\b", lambda m: m.group(1).lower(), l)
-            out.append(l)
-        new = "\n".join(out) + ("\n" if text.endswith("\n") else "")
+            new = _propose_json_field(text, field, lambda value: _rewrite_lines(value, filler, keep_re))
+            if not new:
+                continue
+        else:
+            text = res["texts"][f["real"]][0]
+            new = _rewrite_lines(text, filler, keep_re)
         if new != text:
             d = "".join(difflib.unified_diff(text.splitlines(True), new.splitlines(True), f["path"], f["path"] + " (proposed)"))
             name = hashlib.sha1(f["path"].encode()).hexdigest()[:8] + "-" + os.path.basename(os.path.dirname(f["path"]))[:12] + "-" + os.path.basename(f["path"]) + ".diff"

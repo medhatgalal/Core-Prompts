@@ -288,6 +288,64 @@ class Regression(unittest.TestCase):
             removed = [l[1:] for l in body.splitlines() if l.startswith("-") and not l.startswith("---")]
             self.assertFalse([l for l in removed if "Never send email" in l and not any("Never send email" in a for a in added)])
 
+    def test_code_scan_skips_credential_names_before_read(self):
+        d = tempfile.mkdtemp()
+        secret = 'SERVICE_PASSWORD="my-dummy-private-value"'
+        open(os.path.join(d, "credentials.py"), "w").write(f"import openai\nMAX_TURNS = 5 # {secret}\n")
+        open(os.path.join(d, "secrets.py"), "w").write("import anthropic\nMAX_TURNS = 3\n")
+        open(os.path.join(d, "tokens.ts"), "w").write("import OpenAI from 'openai'\nconst MAX_TURNS = 4\n")
+        open(os.path.join(d, "agent.py"), "w").write("import openai\nMAX_TURNS = 5\n")
+        res = scanner.scan([d], datetime.date(2026, 12, 4), grok_inspect=False)
+        names = {os.path.basename(f["file"]) for f in res["findings"]}
+        self.assertNotIn("credentials.py", names)
+        self.assertNotIn("secrets.py", names)
+        self.assertNotIn("tokens.ts", names)
+        self.assertNotIn("my-dummy-private-value", json.dumps(res["findings"]))
+        self.assertIn("agent.py", names)
+
+    def test_propose_drops_only_whole_line_filler(self):
+        d = tempfile.mkdtemp()
+        open(os.path.join(d, "AGENTS.md"), "w").write("Be thorough.\nBe thorough: do not deploy to production.\n")
+        res = scanner.scan([d], datetime.date(2026, 12, 4), grok_inspect=False)
+        made = scanner.propose_variants(res, os.path.join(d, "_o"))
+        self.assertTrue(made)
+        body = open(made[0][1]).read()
+        removed = [l[1:] for l in body.splitlines() if l.startswith("-") and not l.startswith("---")]
+        self.assertIn("Be thorough.", removed)
+        self.assertFalse(any("do not deploy to production" in l for l in removed))
+        self.assertTrue(any(l.startswith(" ") and "do not deploy to production" in l for l in body.splitlines()))
+
+    def test_propose_json_fields_diff_the_original_document(self):
+        d = tempfile.mkdtemp()
+        profile_dir = os.path.join(d, "agents", "bot")
+        routine_dir = os.path.join(d, "automations", "daily")
+        os.makedirs(profile_dir)
+        os.makedirs(routine_dir)
+        profile = '{\n  "name": "bot",\n  "description": "Be thorough.\\nBe thorough: do not deploy to production.",\n  "harness": "grok"\n}\n'
+        routine = '{\n  "name": "daily",\n  "prompt": "Be thorough.\\nBe thorough: do not deploy to production.",\n  "enabled": true\n}\n'
+        open(os.path.join(profile_dir, "profile.json"), "w").write(profile)
+        open(os.path.join(routine_dir, "automation.json"), "w").write(routine)
+        res = scanner.scan([d], datetime.date(2026, 12, 4), grok_inspect=False, code=False)
+        made = scanner.propose_variants(res, os.path.join(d, "_o"))
+        by_name = {os.path.basename(src): (src, open(diff).read()) for src, diff, _, _ in made}
+        self.assertEqual(set(by_name), {"profile.json", "automation.json"})
+        for original, key, other in (
+            (profile, "description", "harness"),
+            (routine, "prompt", "enabled"),
+        ):
+            diff = by_name["profile.json" if key == "description" else "automation.json"][1]
+            removed = [l[1:] for l in diff.splitlines() if l.startswith("-") and not l.startswith("---")]
+            added = [l[1:] for l in diff.splitlines() if l.startswith("+") and not l.startswith("+++")]
+            rebuilt = original
+            for old, new in zip(removed, added):
+                self.assertIn(old, rebuilt)
+                rebuilt = rebuilt.replace(old, new, 1)
+            doc = json.loads(rebuilt)
+            self.assertIn("do not deploy to production", doc[key])
+            self.assertNotIn("Be thorough.\nBe thorough", doc[key])
+            self.assertEqual(doc["name"], "bot" if key == "description" else "daily")
+            self.assertIn(other, doc)
+
 
 if __name__ == "__main__":
     unittest.main()
