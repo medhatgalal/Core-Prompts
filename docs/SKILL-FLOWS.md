@@ -139,6 +139,7 @@ packet nor Loopy creates authority for a downstream action.
 | Reconcile competing inputs | `engos-reconciliation-converge`; expose conflicts and rejected alternatives with provenance. |
 | Measure improvement against a baseline | `engos-optimization-auto-research`; declare criteria and limits before trials. Text review alone is not a benefit measurement. |
 | Audit repository structure | `engos-audit-code-health`; read-only structural findings. |
+| Audit model-upgrade scaffolding | `engos-audit-harness`; report-only instruction and loop-code findings, with unapplied diffs. |
 | Audit feature completion | `engos-audit-feature-status`; compare stated scope against implementation evidence. |
 | Report Git activity | `engos-audit-engineering-progress`; activity is not feature completion. |
 | Summarize multiple project sources | `engos-audit-weekly-intel`; source confidence and audience-specific report. |

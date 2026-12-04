@@ -1,0 +1,4 @@
+#!/bin/sh
+# test shim for `grok`: prints the fixture JSON (cwd-independent)
+if [ "$1" = "inspect" ] && [ "$2" = "--json" ]; then cat "$(dirname "$0")/../grok_inspect.json"; exit 0; fi
+echo "unexpected args: $*" >&2; exit 2

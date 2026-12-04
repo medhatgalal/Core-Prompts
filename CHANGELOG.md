@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Added `engos-audit-harness`, a report-only cross-harness auditor for Claude Code, Codex, Grok Build, Kiro, OpenCode, and Grok Bot. It scans instruction and loop-code scaffolding, can read optional `grok inspect --json`, and keeps A/B evals off until the user opts in. Bundled scripts are dependency-free Python 3 under `sources/capability-resources/engos-audit-harness/`. Structural admission is `behavioral_pending`; this entry does not claim a measured improvement.
 - Maintainers can update the shared writer and reviewer instructions for twelve skills in one fragment. Build, validation, and UAC check the expanded copies.
 - Added `engos-design-freshness-sweep` and required it in ticket-backed specification,
   planning, and technical shaping. Read all comments and review notes for the root,

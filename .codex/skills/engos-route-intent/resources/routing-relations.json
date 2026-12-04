@@ -23,6 +23,10 @@
       "summary": "Audit a feature\u2019s stated scope against code, tests, configuration, specifications, tickets, and Git history, then report completion states, drift, gaps, and shipping priorities. Use for feature readiness; do not use for repository-wide health or Git-only activity reports.",
       "descriptor_sha256": "53fc6e003955bc22bdfa7998d498755a8b856d9ad9d905fffe9be1b71abb6613"
     },
+    "engos-audit-harness": {
+      "summary": "Use when asked to audit, slim down or re-tune the scaffolding around an AI model after a model upgrade: instruction files, steering, rules, skills, agent configs, hooks, routine prompts, bot charters, loop limits, or the loop code of an agent app (Python/TypeScript Agent SDK). Works for Claude Code, Codex, Grok Build, Kiro, OpenCode and Grok Bot. Report-only: it finds old-model scaffolding, proposes a stripped variant as a diff that is never applied, and can optionally A/B test the change (spends tokens, off unless the user opts in).",
+      "descriptor_sha256": "60254c0a0011ee5c356509c93cf68697da9093f99e6e63cffff5e840a83c1b62"
+    },
     "engos-audit-opex-incident-review": {
       "summary": "Generate an evidence-backed Daily OpEx Digest and optional incident drill-downs from current Jira incidents, prior snapshots, DPAs, and postmortems. Use for decisions, owner accountability, daily progress, stalled work, estate patterns, SLA tracking, Five Whys, and executive meeting preparation.",
       "descriptor_sha256": "703a4f712a08db9150120d912115050aa9e323d1d2a9eb88fc7642e797a07c0d"
