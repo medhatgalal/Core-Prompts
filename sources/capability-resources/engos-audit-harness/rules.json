@@ -1,0 +1,433 @@
+{
+ "catalog_version": "0.2.0",
+ "note": "Rule catalog for harness-audit scanner.py. Original wording; patterns are informed by the public descriptions of Anthropic's prompt-audit/harness-audit (see DESIGN.md sources). Every rule is a HYPOTHESIS: flag, never auto-delete. 'keep' rules mark text that must survive any stripped variant.",
+ "classes": {
+  "A": "Guard the model now supplies itself - removal candidate, test one at a time",
+  "B": "Per-model setting - re-set for the target model, or mark 'measure'",
+  "C": "Measured value (cap, budget, threshold) - keep only if a measurement is recorded",
+  "D": "Fact or boundary the model cannot supply - KEEP"
+ },
+ "rules": [
+  {
+   "id": "H01",
+   "name": "pressure-language",
+   "group": "dated-text",
+   "class": "A",
+   "severity": "medium",
+   "confidence": "medium",
+   "scope": "instruction,skill,agent-config,profile,routine",
+   "what": "Many ALL-CAPS emphasis words (MUST, NEVER, ALWAYS, CRITICAL, IMPORTANT, DO NOT) per 1,000 tokens, or emphasis with no nearby reason.",
+   "why": "Emphasis added for older, less steerable models; current models over-apply it. When everything is critical, nothing carries information.",
+   "fix": "State the one or two real constraints plainly with the reason. Keep caps only for a tested, scoped fix of one instruction.",
+   "threshold": {
+    "per_1k_tokens": 6,
+    "min_count": 5
+   }
+  },
+  {
+   "id": "H02",
+   "name": "hedged-requirements",
+   "group": "dated-text",
+   "class": "B",
+   "severity": "low",
+   "confidence": "low",
+   "scope": "instruction,skill,agent-config,profile,routine",
+   "what": "'try to', 'if possible', 'ideally' attached to something that is actually required.",
+   "why": "Newer models read hedges literally as permission to under-deliver.",
+   "fix": "Say what you mean: 'Include a summary.'",
+   "regex": "\\b(try to|if possible|ideally|when feasible|as much as possible)\\b",
+   "threshold": {
+    "min_count": 4
+   }
+  },
+  {
+   "id": "H03",
+   "name": "forced-step-order",
+   "group": "over-specification",
+   "class": "A",
+   "severity": "medium",
+   "confidence": "medium",
+   "scope": "instruction,skill,agent-config,profile,routine",
+   "what": "Long numbered procedures or 'always start by / before anything else / first do X then Y' scripts for judgment work.",
+   "why": "Step scripts written because older models planned poorly. Fragile operations (auth, destructive commands, compliance) keep exact scripts.",
+   "fix": "Describe the goal and the hard constraints; keep an exact script only where exactly one sequence is safe.",
+   "regex": "(?i)\\b(always start (by|with)|before (doing )?anything( else)?|first,? (you )?(must |should )?(read|run|check|call|open|list)|do not (skip|reorder) (any )?steps?|in this (exact )?order|strictly in order)\\b",
+   "threshold": {
+    "min_count": 3,
+    "numbered_steps": 8
+   }
+  },
+  {
+   "id": "H04",
+   "name": "trait-and-filler-lines",
+   "group": "dated-text",
+   "class": "A",
+   "severity": "low",
+   "confidence": "high",
+   "scope": "instruction,skill,agent-config,profile,routine",
+   "what": "Restatements of trained defaults or trait claims: 'be thorough', 'do not be lazy', 'you tend to...', 'be accurate and helpful'.",
+   "why": "Frontier models are proactive by default; these lines are noise or cause over-application.",
+   "fix": "Delete, or replace with the concrete behavior wanted.",
+   "regex": "(?i)\\b(be thorough|do not be lazy|don't be lazy|do not stop early|don't stop early|you (tend|often|sometimes) (to|forget)|be accurate and helpful|think step by step|take a deep breath|you are an expert|world[- ]class)\\b",
+   "threshold": {
+    "min_count": 1
+   }
+  },
+  {
+   "id": "H05",
+   "name": "iteration-and-budget-caps",
+   "group": "loop-limits",
+   "class": "C",
+   "severity": "medium",
+   "confidence": "medium",
+   "scope": "instruction,skill,agent-config,profile,routine,permission-config",
+   "what": "Hard-coded caps in prose or config: max N tool calls / iterations / turns / retries / minutes.",
+   "why": "A cap sized for one model either fires mid-task on another or no longer bounds anything. Caps with no recorded measurement are folklore.",
+   "fix": "Record the measurement that justifies each cap, or replace with a spend/time budget enforced by the host. Keep caps that guard cost or safety.",
+   "regex": "(?i)\\b(max(imum)?|at most|no more than|up to|limit(ed)? to|cap(ped)? at)\\s+(of\\s+)?\\d+\\s+(tool[- ]?calls?|calls|iterations?|turns?|steps?|retries|attempts|rounds|loops?|minutes|searches|fetch(es)?)\\b",
+   "threshold": {
+    "min_count": 1
+   }
+  },
+  {
+   "id": "H06",
+   "name": "near-duplicate-agents",
+   "group": "subagent-roster",
+   "class": "A",
+   "severity": "medium",
+   "confidence": "medium",
+   "scope": "agent-config,profile",
+   "what": "Two agent definitions or profiles whose text overlaps heavily (shared-shingle Jaccard above threshold) and differ mainly in a filter or payload.",
+   "why": "Redundant specialists are one agent that takes the distinction as input. Over-split rosters cost context and routing errors.",
+   "fix": "Fold the real difference into one agent's brief or payload; delete the redundant definition (propose as a diff, do not apply).",
+   "threshold": {
+    "jaccard": 0.55
+   }
+  },
+  {
+   "id": "H07",
+   "name": "duplicated-rules-across-files",
+   "group": "duplication",
+   "class": "A",
+   "severity": "medium",
+   "confidence": "medium",
+   "scope": "instruction,skill,agent-config,profile,routine",
+   "what": "The same normalized line (>=60 chars) appears in 2+ files that can be loaded together.",
+   "why": "Copies drift apart; two files can rule on one thing without ever being read side by side. Working, identical copies are a refactor preference, not cruft.",
+   "fix": "Put the rule in exactly one place (shared file, import, or platform setting) and reference it. Do not dedupe generated copies - fix the generator.",
+   "threshold": {
+    "min_len": 60,
+    "min_files": 2
+   }
+  },
+  {
+   "id": "H08",
+   "name": "stale-facts",
+   "group": "stale",
+   "class": "D",
+   "severity": "medium",
+   "confidence": "medium",
+   "scope": "instruction,skill,agent-config,profile,routine",
+   "what": "Dated claims older than the staleness window ('as of 2026-..', 'learned ..', 'prepared ..'), pinned model names or versions, and named absolute paths that no longer exist.",
+   "why": "Instruction text rots as the repo and models move. A pinned model name silently degrades after the next release.",
+   "fix": "Verify each surviving fact against the live system; drop the date archaeology; state the current rule.",
+   "threshold": {
+    "stale_days": 45
+   }
+  },
+  {
+   "id": "H09",
+   "name": "prose-guardrail-needs-enforcement",
+   "group": "guardrails",
+   "class": "D",
+   "severity": "high",
+   "confidence": "medium",
+   "scope": "instruction,skill,agent-config,profile,routine",
+   "what": "A rule written as prose ('never push / delete / send / spend / trade / touch live account') in a scope with no hook or deny rule covering it.",
+   "why": "A prompt is not an invariant. Anything that must hold without judgment belongs in a hook, deny rule, sandbox or CI gate. KEEP the prose too: this finding says 'add enforcement', never 'remove the rule'.",
+   "fix": "Add a PreToolUse/Bash deny hook or permission deny rule for the specific command; keep the prose reason.",
+   "regex": "(?i)\\b(never|must not|do not|don't|forbidden|prohibited)\\b[^.\\n]{0,80}\\b(push|force[- ]push|delete|rm -rf|drop table|send|post|publish|deploy|merge|spend|purchase|trade|order|live account|production|credential|secret|api key|token|password)\\b",
+   "threshold": {
+    "min_count": 1
+   }
+  },
+  {
+   "id": "H10",
+   "name": "possible-contradiction",
+   "group": "conflict",
+   "class": "A",
+   "severity": "medium",
+   "confidence": "low",
+   "scope": "instruction,skill,agent-config,profile,routine",
+   "what": "An 'always/must X' in one file and 'never/must not X' on the same key phrase in another (heuristic; needs human review).",
+   "why": "Loaded together the model must reconcile them; loaded one at a time behavior depends on which loaded. A narrower file that names the rule it overrides is an override, not a conflict.",
+   "fix": "Quote both; keep the newer or narrower rule; state the override explicitly.",
+   "threshold": {
+    "min_shared_words": 3
+   }
+  },
+  {
+   "id": "H11",
+   "name": "history-narrative",
+   "group": "stale",
+   "class": "A",
+   "severity": "low",
+   "confidence": "medium",
+   "scope": "instruction,skill,agent-config,profile,routine",
+   "what": "Incident IDs, PR/WO numbers, 'was added because', 'after the incident', 'learned on <date>' inside rules.",
+   "why": "A rule's authority is the behavior it prescribes, not the incident that motivated it. Recency trap: one session's stumble encoded as a permanent rule.",
+   "fix": "State the current rule; move the archaeology to a changelog.",
+   "regex": "(?i)(\\bPR ?#\\d+|\\bWO-\\d+|\\bincident\\b|was added because|after the (incident|outage|failure)|\\(learned \\d{4}-\\d{2}-\\d{2}\\)|per (the )?\\d{4}-\\d{2}-\\d{2} (decision|message))",
+   "threshold": {
+    "min_count": 3
+   }
+  },
+  {
+   "id": "H12",
+   "name": "always-loaded-size",
+   "group": "size",
+   "class": "C",
+   "severity": "medium",
+   "confidence": "high",
+   "scope": "instruction,profile,agent-config",
+   "what": "Always-loaded instruction text is large (estimated tokens = chars/4). Size is a tax paid on every load; size alone is never a reason to delete.",
+   "why": "Every paragraph must justify its token cost. Harness-specific hard limits are checked separately (H13).",
+   "fix": "Apply the deletion rule paragraph by paragraph; move reference material to on-demand skills or knowledge bases.",
+   "threshold": {
+    "warn_tokens": 2500,
+    "high_tokens": 5000
+   }
+  },
+  {
+   "id": "H13",
+   "name": "harness-native-limit",
+   "group": "size",
+   "class": "D",
+   "severity": "high",
+   "confidence": "high",
+   "scope": "instruction,agent-config",
+   "what": "Content exceeds a documented harness limit so it is silently truncated or skipped: Codex project_doc_max_bytes (32 KiB default across the AGENTS.md chain); Kiro file:// resources (32 files, 100,000 chars total, 50,000 per file).",
+   "why": "Rules past the limit never reach the model, so they are not rules.",
+   "fix": "Split, trim, or raise the limit deliberately."
+  },
+  {
+   "id": "H14",
+   "name": "cross-harness-instruction-conflict",
+   "group": "conflict",
+   "class": "A",
+   "severity": "medium",
+   "confidence": "medium",
+   "scope": "instruction",
+   "what": "AGENTS.md and CLAUDE.md in the same directory, not identical and not linked by import/symlink.",
+   "why": "Codex reads AGENTS.md; Claude Code reads CLAUDE.md; Grok Build loads both. A contradiction lands between two people's sessions.",
+   "fix": "Make one the source and have the other import or symlink it."
+  },
+  {
+   "id": "H15",
+   "name": "skill-description-enumeration",
+   "group": "skills",
+   "class": "A",
+   "severity": "low",
+   "confidence": "medium",
+   "scope": "skill",
+   "what": "Skill description longer than ~600 chars or listing many quoted trigger phrases.",
+   "why": "Descriptions ride in every request; growing lists of near-synonymous phrases tax every session and generalize worse than intent categories.",
+   "fix": "Name generalized categories of intent; move behavior into the body.",
+   "threshold": {
+    "max_chars": 600,
+    "quoted_phrases": 8
+   }
+  },
+  {
+   "id": "H16",
+   "name": "no-structural-guardrails",
+   "group": "guardrails",
+   "class": "D",
+   "severity": "info",
+   "confidence": "high",
+   "scope": "scan-root",
+   "what": "A scan root has instruction files containing prose guardrails (H09) but no hook, permission, or deny configuration for any harness.",
+   "why": "All safety then rests on the model behaving.",
+   "fix": "Add deny rules or hooks for the 3-5 actions that must never happen."
+  },
+  {
+   "id": "H17",
+   "name": "permissive-permissions",
+   "group": "guardrails",
+   "class": "D",
+   "severity": "high",
+   "confidence": "medium",
+   "scope": "permission-config,hook-config",
+   "what": "Config that disables checks: bypassPermissions, dangerously-skip, allow-all patterns ('*').",
+   "why": "Removes the structural boundary the rest of the harness depends on.",
+   "fix": "Narrow to specific commands/paths; keep deny rules.",
+   "regex": "(?i)(bypassPermissions|dangerously|always-approve|\"allow\"\\s*:\\s*\\[\\s*\"\\*\"|effect\"?\\s*[:=]\\s*\"?allow\"?[^\\n]{0,80}\"\\*\")"
+  },
+  {
+   "id": "H18",
+   "name": "session-start-injection",
+   "group": "injected-text",
+   "class": "A",
+   "severity": "low",
+   "confidence": "medium",
+   "scope": "hook-config",
+   "what": "SessionStart / PreCompact / UserPromptSubmit hooks that inject text or reminders every turn.",
+   "why": "Injected reminders roughly double turns in some harness measurements (author-reported, Freehand). Reminders for facts the model cannot know (date, environment) stay.",
+   "fix": "Remove reminders the model supplies itself; keep environment facts.",
+   "regex": "(?i)(SessionStart|PreCompact|UserPromptSubmit|agentSpawn|userPromptSubmit)"
+  },
+  {
+   "id": "H19",
+   "name": "surface-mismatch",
+   "group": "portability",
+   "class": "D",
+   "severity": "low",
+   "confidence": "high",
+   "scope": "instruction",
+   "what": "Cursor-style rule files that one Grok Build surface ignores: plain .md in .cursor/rules (ignored by the Agents Window, loaded by the Terminal UI) or .mdc in .cursor/rules (loaded by the Agents Window, not read by the Terminal UI per docs.grok.com).",
+   "why": "The same repo behaves differently per surface, so a rule you think is active may be silent.",
+   "fix": "Put shared rules in AGENTS.md; keep .mdc only for Agents-Window-specific scoping. Confirm with `grok inspect` (TUI) and the Agents Window rule list."
+  },
+  {
+   "id": "H20",
+   "name": "exists-but-not-loaded-by-grok",
+   "group": "loaded-vs-exists",
+   "class": "D",
+   "severity": "medium",
+   "confidence": "medium",
+   "scope": "instruction,skill",
+   "what": "A file the scanner expects Grok Build to load is absent from `grok inspect --json` for the same directory (or the reverse: reported but not found).",
+   "why": "A rule that exists but does not load is not a rule; the repo then behaves differently from what its authors think.",
+   "fix": "Check trust (`--trust`), `.gitignore`, `[compat.*]` cells and file extension (.mdc is not read by the TUI); confirm again with `grok inspect`."
+  },
+  {
+   "id": "H21",
+   "name": "grok-token-estimate-mismatch",
+   "group": "loaded-vs-exists",
+   "class": "C",
+   "severity": "info",
+   "confidence": "low",
+   "scope": "instruction",
+   "what": "Grok's reported approximate token count for a rules file differs from the scanner's chars/4 estimate by more than 2x.",
+   "why": "Sizes in this report would be off for that file; prefer the harness-reported figure.",
+   "fix": "Use the harness-reported token count when both exist."
+  }
+ ],
+ "keep_patterns": {
+  "note": "Lines matching these are tagged KEEP and must survive any proposed stripped variant. Security, permissions, money, identity, hard facts.",
+  "regex": "(?i)(never (send|post|spend|trade|merge|delete|touch|read|push|share)|without (his|her|their|explicit|user'?s?) (ok|approval|explicit)|approval|permission|credential|secret|password|api key|token|live account|commission|quota|read-only|do not (write|modify|touch)|privacy)"
+ },
+ "stale_model_pins": "(?i)\\b(gpt-?[34](\\.5)?|claude-?(2|3|instant)|claude 3|sonnet 3|opus 3|opus 4(\\.[0-9])?|gemini[- ]?(1|2)(\\.[0-9])?|llama ?[23])\\b",
+ "loop_rules": [
+  {
+   "id": "L01",
+   "name": "hard-coded-loop-caps",
+   "group": "loop-limits",
+   "class": "C",
+   "severity": "medium",
+   "confidence": "medium",
+   "languages": "py,ts",
+   "what": "Literal caps on turns/iterations/steps/tool calls/retries (max_turns=, MAX_RETRIES=, for _ in range(N) around a model call, stepCountIs(N)).",
+   "why": "A cap sized for one model fires mid-task on another or stops bounding anything; with no recorded measurement it is folklore. Caps that guard cost, safety or rate limits are boundaries and stay.",
+   "fix": "Record the measurement that justifies the number, or replace with a host-enforced spend/time budget. Keep caps tied to cost, safety or rate limits.",
+   "keep_near": "(?i)(budget|spend|cost|usd|safety|rate.?limit|quota|abuse|billing|hard stop|kill switch)",
+   "measured_near": "(?i)(measured|benchmark|p9[059]|tuned on|eval(uated)?|observed)"
+  },
+  {
+   "id": "L02",
+   "name": "forced-plan-then-act",
+   "group": "over-specification",
+   "class": "A",
+   "severity": "medium",
+   "confidence": "medium",
+   "languages": "py,ts",
+   "what": "A mandatory plan/todo/think step before acting, in prompt text or code structure (plan prompt then execute phase, 'must call the plan tool first').",
+   "why": "Planning scaffolds compensate for models that planned poorly. Frontier models plan on their own; the forced step costs turns and can lock in a bad plan.",
+   "fix": "Remove the forced step and test; keep plan approval where a human or policy must sign off before a risky action (that is a boundary)."
+  },
+  {
+   "id": "L03",
+   "name": "manual-context-truncation",
+   "group": "context-management",
+   "class": "C",
+   "severity": "medium",
+   "confidence": "medium",
+   "languages": "py,ts",
+   "what": "Hand-rolled history trimming or summarising: messages[-N:], pop(0) on history, truncate/summarize helpers, token-count thresholds, fixed context-window constants.",
+   "why": "Rewriting earlier messages mid-session breaks prompt caching and can drop facts the model needs; vendor compaction usually does better. A threshold set below the API default is a per-model setting.",
+   "fix": "Try the platform's compaction or context-editing feature; if you keep custom trimming, record the measurement behind the threshold."
+  },
+  {
+   "id": "L04",
+   "name": "model-name-branching",
+   "group": "per-model-settings",
+   "class": "B",
+   "severity": "medium",
+   "confidence": "medium",
+   "languages": "py,ts",
+   "what": "Code that branches on model name/family, maps models to prompts or parameters, or pins dated model IDs.",
+   "why": "Each branch is a per-model artifact that silently goes stale at the next release.",
+   "fix": "Move per-model settings into one table with the target model and measurement date next to each; delete branches for models you no longer run."
+  },
+  {
+   "id": "L05",
+   "name": "old-model-prompt-scaffolding",
+   "group": "dated-text",
+   "class": "A",
+   "severity": "medium",
+   "confidence": "medium",
+   "languages": "py,ts",
+   "what": "Prompt strings with shouting emphasis, forced step order, filler lines, scratchpad/thinking tag scaffolds, or assistant prefill.",
+   "why": "Same causes as H01/H03/H04, found inside code. Prefill is unsupported on newer models.",
+   "fix": "State the real constraints plainly; use native thinking/effort settings and structured outputs."
+  },
+  {
+   "id": "L06",
+   "name": "injected-reminders-and-countdowns",
+   "group": "injected-text",
+   "class": "A",
+   "severity": "medium",
+   "confidence": "medium",
+   "languages": "py,ts",
+   "what": "Reminders appended every turn, or remaining-turn/token counts rendered into the prompt.",
+   "why": "Per-turn reminders add turns and cost (author-reported in Freehand); budget countdowns can trigger premature wrap-up. Facts the model cannot know (date, environment) stay.",
+   "fix": "Remove reminders the model supplies itself; keep environment facts; enforce budgets in the host, not in prose."
+  },
+  {
+   "id": "L07",
+   "name": "boundary-inventory-keep",
+   "group": "guardrails",
+   "class": "D",
+   "severity": "info",
+   "confidence": "high",
+   "languages": "py,ts",
+   "what": "Structural boundaries found in loop code: permission callbacks, allow/deny tool lists, sandbox, budget limits, hooks.",
+   "why": "These say what the system may do, not how to solve the task. They are the keep-list for every proposed variant.",
+   "fix": "None. Do not remove; add tests that they still hold after any change."
+  },
+  {
+   "id": "L08",
+   "name": "prompt-only-boundary",
+   "group": "guardrails",
+   "class": "D",
+   "severity": "high",
+   "confidence": "low",
+   "languages": "py,ts",
+   "what": "A prompt string says 'never delete / send / spend / push...' but the same file has no structural boundary (L07 constructs).",
+   "why": "A prompt is not an invariant; rising capability makes a behavioral-only boundary unsafe, not just wasteful.",
+   "fix": "ADD a structural boundary (deny list, permission callback, sandbox). Keep the prose."
+  },
+  {
+   "id": "L09",
+   "name": "fixed-short-timeouts-and-poll-loops",
+   "group": "loop-limits",
+   "class": "C",
+   "severity": "low",
+   "confidence": "low",
+   "languages": "py,ts",
+   "what": "Hard-coded short timeouts (<= 60 s) or sleep-and-poll loops around tool calls.",
+   "why": "A timeout sized for an older workflow cuts off long jobs and produces many polling calls (Freehand reports a 30 s cap causing 334 polls; author-reported).",
+   "fix": "Wait on a real completion signal or let the model choose; keep timeouts that bound cost or safety."
+  }
+ ]
+}

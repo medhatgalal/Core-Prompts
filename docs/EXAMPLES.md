@@ -1202,6 +1202,32 @@ Follow with:
 
 > Now give the high-severity findings to `engos-design-architecture` as measured inputs. Design the target boundaries, contracts, validation, and migration without repeating the metric scan or editing files yet.
 
+### `engos-audit-harness`
+
+Use when instruction files, steering, skills, hooks, or agent loop code were written for an older model and you want a smaller variant without applying it. This is not a structural codebase-health audit and not permission to edit the scanned tree.
+
+Ask:
+
+> Use `engos-audit-harness` on this repo after the model upgrade. Cover instruction files and agent loop code. Propose a stripped variant as diffs. Do not apply them and do not run an eval.
+
+Expected output:
+
+- `scan-<date>.md` and `scan-<date>.json` under a report directory you create
+- findings in classes A-D, with class D security, permission, money, and identity lines kept
+- unapplied unified diffs, split into mechanical and behavioral
+- a keep-list and an explicit list of what was not checked, including any skipped `grok inspect`
+- no change to scanned-file hashes
+
+The bundled tools are standard-library Python 3. From the skill directory:
+
+```bash
+python3 resources/scanner.py . --out /tmp/harness-audit
+python3 resources/scanner.py --self-test
+python3 -m unittest discover -s resources/tests
+```
+
+From inside `resources/`, the same checks are `python3 scanner.py --self-test` and `python3 -m unittest discover -s tests`. `python3 resources/evalrun.py plan ...` only prints an estimate. `run --yes` spends tokens and stays off until you opt in.
+
 ### `engos-delivery-implement-slice`
 
 Use when an accepted task or clear request is ready for one bounded implementation.
@@ -2212,6 +2238,7 @@ Each ask below is one example of the pattern, not a required project layout.
 |---|---|---|
 | `engos-design-architecture` | “Design replacement of this legacy adapter; include interfaces, a decoupling falsifier, alternatives, migration and rollback.” | A concrete design and decision log; reviewer checks source claims and unknown ownership. Proposed checks remain distinct from observed proof; no application implementation. |
 | `engos-audit-code-health` | “Audit this subtree for hotspots, coupling and likely dead code using these thresholds and prior findings.” | Inline metric-backed audit, drift and remediation; reviewer checks measurements and conservative classifications. Target stays read-only; the report's domain findings are separate from review defects. |
+| `engos-audit-harness` | “After this model upgrade, audit the instruction files and agent loop code. Propose a smaller variant as diffs and do not apply them.” | Scan report, keep-list, and unapplied diffs. The scanned tree stays unchanged. An A/B eval stays off until a separate opt-in. |
 | `engos-audit-feature-status` | “Compare this specification, code and tests; tell me what is complete, drifting or blocking shipment.” | Scope confirmation first, then status/gap/priorities report; reviewer compares each claim with its source. No code edits or test execution. |
 | `engos-audit-opex-incident-review` | “Build today's digest from these incidents and the prior snapshot; distinguish progress from corrected evidence.” | Complete board, owner obligations, counts, caveats and selected drill-downs; reviewer checks source coverage and comparison rules. Source systems and distribution remain unchanged without their existing authorization. |
 | `engos-audit-weekly-intel` | “Write this week's status from these tickets, reviews and notes; audience is leadership.” | One executive report with source-linked appendices and confidence; reviewer checks claims, attribution and body/appendix agreement. Keep time/scope and audience-specific author checks; no messages or source edits. |

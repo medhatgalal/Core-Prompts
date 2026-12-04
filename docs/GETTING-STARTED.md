@@ -100,6 +100,11 @@ are sent. First-design input needs a real requirement revision, not invented
 historical design dates. The evidence checker emits mechanical completeness only;
 the agent finishes the source-backed technical decision in the same run. See the [worked example](EXAMPLES.md#sweep-a-design-before-planning).
 
+## Audit scaffolding after a model upgrade
+
+Ask “Use `engos-audit-harness` on this repo after the model upgrade. Propose a smaller instruction set as diffs and do not apply them.”
+The assistant runs the bundled standard-library scanner from the skill directory, classifies findings, and writes a report plus unapplied diffs. It does not edit scanned files, send messages, or start an A/B eval unless you explicitly opt in. See the [worked example](EXAMPLES.md#engos-audit-harness).
+
 ## Returning from the 32-skill catalog
 
 Four new jobs make everyday selection more precise:
