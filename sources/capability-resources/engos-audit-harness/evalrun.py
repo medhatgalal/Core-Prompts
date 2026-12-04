@@ -190,6 +190,20 @@ def check_errors(c):
     return [f"unknown check type {ty!r}"]
 
 
+def uses_command_check(check):
+    if not isinstance(check, dict):
+        return False
+    if check.get("type") == "command":
+        return True
+    if check.get("type") in ("all_of", "any_of"):
+        return any(uses_command_check(item) for item in check.get("checks") or [])
+    return False
+
+
+def tasks_use_command_check(tasks):
+    return any(uses_command_check(task.get("check") or {}) for task in tasks.get("tasks") or [])
+
+
 def run_check(c, text, cwd, allow_cmd):
     ty = c["type"]
     if ty == "contains":
@@ -243,11 +257,31 @@ def render_estimate(est, adapter, a_dir, b_dir):
     return "\n".join(L)
 
 
+def _copy_ignore(root):
+    root_real = os.path.realpath(root)
+
+    def ignore(directory, names):
+        skipped = []
+        for name in names:
+            if name in (".git", "node_modules"):
+                skipped.append(name)
+                continue
+            full = os.path.join(directory, name)
+            if not os.path.islink(full):
+                continue
+            target = os.path.realpath(full)
+            if target != root_real and not target.startswith(root_real + os.sep):
+                skipped.append(name)
+        return skipped
+
+    return ignore
+
+
 def copy_variant(src, fixture, dst):
-    os.makedirs(dst)
+    os.makedirs(dst, exist_ok=True)
     if fixture:
-        shutil.copytree(fixture, dst, dirs_exist_ok=True, symlinks=False)
-    shutil.copytree(src, dst, dirs_exist_ok=True, symlinks=False, ignore=shutil.ignore_patterns(".git", "node_modules"))
+        shutil.copytree(fixture, dst, dirs_exist_ok=True, symlinks=True, ignore=_copy_ignore(fixture))
+    shutil.copytree(src, dst, dirs_exist_ok=True, symlinks=True, ignore=_copy_ignore(src))
 
 
 def invoke(adapter, task, model, cwd, write, timeout, runner=subprocess.run):
@@ -322,11 +356,11 @@ def main(argv=None):
             p.add_argument("--tokens-per-run", type=int, default=DEFAULT_TOKENS_PER_RUN)
             p.add_argument("--price-per-mtok", type=float)
             p.add_argument("--allow-write", action="store_true", help="give the agent edit/write tools in the scratch copy (default read-only)")
+            p.add_argument("--allow-check-commands", action="store_true")
         if name == "run":
             p.add_argument("--yes", action="store_true", help="I saw the estimate and accept the spend")
             p.add_argument("--max-invocations", type=int, default=60)
             p.add_argument("--budget-usd", type=float, help="stop when reported cost passes this (only counts adapters that report cost)")
-            p.add_argument("--allow-check-commands", action="store_true")
             p.add_argument("--out", default="eval-out")
     sp.add_parser("adapters")
     a = ap.parse_args(argv)
@@ -342,6 +376,9 @@ def main(argv=None):
     if a.cmd == "validate":
         print(f"OK: {len(tasks['tasks'])} tasks")
         return 0
+    if tasks_use_command_check(tasks) and not a.allow_check_commands:
+        print("task uses a command check; re-run with --allow-check-commands if you trust the task file", file=sys.stderr)
+        return 2
     ad = ADAPTERS[a.adapter]
     if not ad["enabled"] and a.adapter not in a.enable_unverified:
         print(f"adapter {a.adapter} is {ad['status']} and off by default; add --enable-unverified {a.adapter} to use it (smoke-test it on one task first).", file=sys.stderr)

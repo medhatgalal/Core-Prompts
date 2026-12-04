@@ -1,6 +1,6 @@
 # Cross-harness harness auditor - research and design (2026-12-04, ET)
 
-Requested by Medhat (t89u). Report-only. Nothing installed on his Mac; machine 9e928323 not touched.
+Report-only design note. Nothing was installed or modified on a machine while this was written.
 
 ## 1. What Claude Code actually ships (corrects my 12-04 explanation)
 
@@ -39,7 +39,7 @@ is. `harness-audit` fits only code loops (Agent SDK apps, wrapper repos, batch j
 | Kiro CLI / IDE | `.kiro/steering/**/*.md` (front matter `inclusion: always / fileMatch / manual / auto`), `.kiro/agents/*.json` (`resources`, hooks, permissions), `.kiro/skills`, `.kiro/hooks/*.json`; agents inherit steering, skills, AGENTS.md by default | `/context show` (matched files, % of window), `/hooks` | none found | CLI V3 `permissions.rules` (capability + match + effect; deny beats allow; `toolsSettings`/`allowedTools` ignored in V3), hooks `PreToolUse` |
 | Kiro crew | agent JSON under `~/.kiro/agents/` or Customize > Agents; a Shared Crew shares one environment, config and credentials, no per-person permissions in this release | same as CLI (UNVERIFIED for crew sessions) | none found | same agent permissions; note shared credentials widen blast radius |
 | OpenCode | `AGENTS.md` chain (global + every dir up to project root; conflicts NOT resolved), `instructions` array (globs, URLs) in `opencode.jsonc`, `.opencode/agents/*.md`, `plugins`, `.opencode/plugins` | no documented loaded-list command found (UNVERIFIED) | none found | `permissions` array `{action, resource, effect}`, last match wins, deny blocks; plugin hooks |
-| Grok Bot (this box) | bot charter = `agents/<id>/profile.json` `description` (always loaded), routine prompts `automations/*/automation.json`, skills (`managed-skills`, `workflows`, plugin skills), `agents/<id>/memory/profile.md`, shared user memory | no `/context`; size is measurable from the files; charters under `/workspace/company/cos/charters` are separate files | `routine-healthcheck` and `transcript-healthcheck` workflows exist (routine token waste, fleet friction); nothing for charter scaffolding | no user-visible hook/deny surface; platform approval cards + Auto-review (from the bot's own runtime rules, not a doc) |
+| Grok Bot | bot charter = `agents/<id>/profile.json` `description` (always loaded), routine prompts `automations/*/automation.json`, skills (`managed-skills`, `workflows`, plugin skills), `agents/<id>/memory/profile.md`, shared user memory | no `/context`; size is measurable from the files; charter directories are separate files the operator names | routine and transcript health checks may exist for token waste; nothing for charter scaffolding | no user-visible hook/deny surface; platform approval cards and auto-review are runtime behavior, not a file |
 
 Cross-harness facts that matter for the auditor:
 - Grok Build TUI loads BOTH AGENTS.md and CLAUDE.md in one folder; Codex reads AGENTS.md; Claude Code reads CLAUDE.md. A repo with both can contradict itself (a third-party post counts roughly one in five public multi-tool repos; UNVERIFIED).
@@ -82,7 +82,7 @@ Limits: per-file heuristics (a boundary defined in another file looks missing to
 When `grok` is on PATH the scanner runs `grok inspect --json` (cwd = scan root, 25 s timeout, stdin closed, never `--trust`), parses the
 file list and token counts, and reports H20/H21 plus a Grok-reported-vs-estimated token table. When `grok` is missing it records "skipped" and why. Per the Grok Build CLI
 reference `grok inspect` shows rules (path + approximate token count), skills, plugins, hooks and MCP servers; skill entries carry `name`, `description`, `source`, `userInvocable`,
-and discovery entries `compatibilityStatus` (https://docs.grok.com/build/cli/reference ; /workspace/gbdocs). UNVERIFIED: the exact JSON key names for rules and
+and discovery entries `compatibilityStatus` (https://docs.grok.com/build/cli/reference). UNVERIFIED: the exact JSON key names for rules and
 tokens. The parser therefore walks the JSON generically (any object with a path-like string and a token-like number = a loaded file, filed under its top-level section) and is tested only
 against a fixture and a shim; the first run on a real install should be compared by eye. `grok` is not installed on this box.
 
@@ -95,7 +95,7 @@ cost (UNKNOWN unless reported), wall time (median, min-max), turns, tokens. Comm
 | Adapter | Command (headless) | Output used | Status |
 |---|---|---|---|
 | claude | `claude -p P --output-format json --max-turns N --allowedTools Read,Grep,Glob [--model M]` | `result`, `total_cost_usd` (client-side estimate), `num_turns`, `is_error` | documented (https://code.claude.com/docs/en/headless); on by default; not executed here |
-| grok | `grok -p P --output-format json --cwd D --max-turns N --tools read_file,grep,list_dir [-m M]` | `text`, `num_turns`, `usage.total_tokens`, `total_cost_usd` (omitted when cost is incomplete) | documented (/workspace/gbdocs/14-headless-mode.md); on by default; not executed here |
+| grok | `grok -p P --output-format json --cwd D --max-turns N --tools read_file,grep,list_dir [-m M]` | `text`, `num_turns`, `usage.total_tokens`, `total_cost_usd` (omitted when cost is incomplete) | documented in the public headless-mode guide; the eval adapter is on by default and was not executed while this note was written |
 | codex | `codex exec --json --sandbox read-only --ephemeral [-m M] P` | JSONL events; text from `item.*`, tokens from `usage`; no documented cost | UNVERIFIED, off (https://learn.chatgpt.com/docs/non-interactive-mode) |
 | kiro | `kiro-cli chat --v3 --no-interactive --trust-tools=read_file,grep_search P` | plain text; no documented cost | UNVERIFIED, off (https://kiro.dev/docs/cli/headless/) |
 | opencode | `opencode run --format json --dir D [-m provider/model] P` | NDJSON `text`, `step_finish` (cost/tokens from third-party docs) | UNVERIFIED, off (https://github.com/anomalyco/opencode/blob/v1.18.21/packages/web/src/content/docs/cli.mdx) |
@@ -108,7 +108,7 @@ charters, with a keep-phrase proof and ADDED rules listed for approval) -> optio
 Re-audit at each model release.
 
 ### (c) Safety
-Report-only; writes only to a report/scratch dir; never applies a diff without Medhat's OK; skips secret-like files; redacts token-like strings; never runs scanned
+Report-only; writes only to a report/scratch dir; never applies a diff without the user's OK; skips secret-like files; redacts token-like strings; never runs scanned
 code; keep-list for security/permission/money/identity; findings on guardrails say "enforce structurally", never "delete"; eval is opt-in with an estimate, a `--yes`, an invocation cap and read-only tools.
 
 ### Recommendation: skill + one script. No MCP for v1.
@@ -117,15 +117,11 @@ code; keep-list for security/permission/money/identity; findings on guardrails s
 - MCP adds install, auth and a server for no v1 benefit; revisit only if you want a central fleet dashboard or to run it from Grok Bot against a Mac folder.
 - Do not start with a model-judged auditor alone: use the harness's native audit where it exists (Claude Code) and the scanner everywhere.
 
-### Fit with `/engos-audit-harness`
-"engos" exists in your workspace: it is Medhat's own EngOS repo (`medhatgalal/EngOS`, an engineering harness with its own constitution, gates, `.engos/skills`)
-and the Core-Prompts repo distributes portable `engos-*` skills from `ssot/` to five host copies (including `.grok/skills`) via `build-surfaces.py`
-(from `/workspace/harness-evolution/harnesses/core-prompts.md`, `prompts/core-prompts.md`, `harnesses/engos.md`). The natural home is a new Core-Prompts capability named `engos-audit-harness` (name kept exactly), with the scripts and `rules.json` as bundled files, regenerated into each host. UNVERIFIED: the repo's notes show single-file `ssot/<slug>.md` capabilities plus `.meta/capabilities/` descriptors and UAC import; whether a capability may carry a directory of bundled scripts, and what the descriptor requires, must be read from `.meta/capability-descriptor-contract.json` in the repo before the PR. Those repos are
-private and Medhat-owned; I did not touch them. Putting it in "core prompt" proper is not recommended: it is a procedure to invoke, not text to carry on every turn.
+### Fit with `engos-audit-harness`
+Core-Prompts distributes portable `engos-*` skills from `ssot/` to the host copies via `build-surfaces.py`. This procedure is a skill named `engos-audit-harness`, with the scripts and `rules.json` as bundled resources regenerated into each host. It is a procedure to invoke, not text to carry on every turn.
 
-## 4. First run on this box
-See `reports/scan-2026-12-04.md` (and `.json`). Scanned: `/home/box/agent-data` (28 bot profiles, 5 routine prompts, platform skills), `/workspace/company/cos/charters`,
-`/workspace/tools-src/tradeblocks`, `/workspace/handoff/futures-investment-2026-10-18`, `/workspace/handoff/futures-desk-repo`. Source files were hashed before and after: unchanged. v0.2 run on the four OO charters: `reports/oo-charters-2026-12-04.md`.
+## 4. Sample scans
+Sample scan reports are not part of this bundle. A scan writes only to the directory passed to `--out`. Scanned files are hashed before and after and must stay unchanged.
 
 ## Sources
 - Claude Code changelog / release 2.1.335: https://github.com/anthropics/claude-code/releases/tag/v2.1.335 ; https://code.claude.com/docs/en/changelog
@@ -135,8 +131,8 @@ See `reports/scan-2026-12-04.md` (and `.json`). Scanned: `/home/box/agent-data` 
 - Third-party read of harness-audit (secondary): https://max.nardit.com/articles/claude-code-harness-audit-older-model-assumptions
 - Codex AGENTS.md: https://learn.chatgpt.com/docs/agent-configuration/agents-md ; hooks: https://learn.chatgpt.com/docs/hooks ; rules: https://learn.chatgpt.com/docs/agent-configuration/rules.md ; config: https://learn.chatgpt.com/docs/config-file/config-reference
 - Codex loaded-instructions how-to (community): https://noteheld.com/guides/codex-agents-md-not-loading
-- Grok Build TUI rules: https://docs.grok.com/build/features/project-rules ; CLI reference: https://docs.grok.com/build/cli/reference ; hooks: https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md ; local copy of the user guide: /workspace/gbdocs (retrieved 2026-11-24)
+- Grok Build TUI rules: https://docs.grok.com/build/features/project-rules ; CLI reference: https://docs.grok.com/build/cli/reference ; hooks: https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md
 - Grok Build Agents Window rules: https://docs.grok.com/build/agents-window/rules.md ; hooks: https://docs.grok.com/build/agents-window/hooks.md
 - Kiro steering: https://kiro.dev/docs/steering/ ; custom agents config: https://kiro.dev/docs/custom-agents/configuration-reference/ ; context: https://kiro.dev/docs/cli/chat/context/ ; slash commands: https://kiro.dev/docs/reference/slash-commands/ ; permissions: https://kiro.dev/docs/permissions/ ; V3 permissions: https://kiro.dev/docs/cli/v3/permissions/ ; shared crew: https://kiro.dev/docs/crew/shared-crews/
 - OpenCode instructions: https://opencode.ai/docs/instructions/ ; agents: https://opencode.ai/docs/agents/ ; permissions: https://opencode.ai/docs/permissions/ ; plugins: https://opencode.ai/docs/plugins/
-- Earlier brief sourcing: /workspace/briefs/daily-ai-frontier-2026-12-03.md (harness-audit, ext, Grok Build alpha `/context`)
+- Grok Build alpha `/context` is described in public release notes; this bundle does not include a private brief.

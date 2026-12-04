@@ -315,7 +315,7 @@
  ],
  "keep_patterns": {
   "note": "Lines matching these are tagged KEEP and must survive any proposed stripped variant. Security, permissions, money, identity, hard facts.",
-  "regex": "(?i)(never (send|post|spend|trade|merge|delete|touch|read|push|share)|without (his|her|their|explicit|medhat'?s?|user'?s?) (ok|approval|explicit)|approval|permission|credential|secret|password|api key|token|live account|284560|commission|lifetime rate|\\$0\\.64|read-only|do not (write|modify|touch)|appian|privacy)"
+  "regex": "(?i)(never (send|post|spend|trade|merge|delete|touch|read|push|share)|without (his|her|their|explicit|user'?s?) (ok|approval|explicit)|approval|permission|credential|secret|password|api key|token|live account|commission|quota|read-only|do not (write|modify|touch)|privacy)"
  },
  "stale_model_pins": "(?i)\\b(gpt-?[34](\\.5)?|claude-?(2|3|instant)|claude 3|sonnet 3|opus 3|opus 4(\\.[0-9])?|gemini[- ]?(1|2)(\\.[0-9])?|llama ?[23])\\b",
  "loop_rules": [

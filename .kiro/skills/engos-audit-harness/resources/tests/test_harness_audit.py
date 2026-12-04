@@ -1,12 +1,36 @@
 """# harness-audit: ignore
 Run: python3 -m unittest discover -s tests -v   (stdlib only, offline, spends nothing)."""
-import datetime, hashlib, io, json, os, subprocess, sys, tempfile, unittest, contextlib
+import atexit, datetime, hashlib, io, json, os, shutil, subprocess, sys, tempfile, unittest, contextlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 FX = os.path.join(HERE, "fixtures")
 sys.path.insert(0, ROOT)
 import scanner, loopcode, grokinspect, evalrun  # noqa: E402
+
+_SCRATCH = []
+
+
+def scratch():
+    path = tempfile.mkdtemp()
+    _SCRATCH.append(path)
+    return path
+
+
+def scratch_file(suffix):
+    fd, path = tempfile.mkstemp(suffix=suffix)
+    os.close(fd)
+    _SCRATCH.append(path)
+    return path
+
+
+@atexit.register
+def _clean_scratch():
+    for path in _SCRATCH:
+        if os.path.isdir(path):
+            shutil.rmtree(path, ignore_errors=True)
+        elif os.path.exists(path):
+            os.remove(path)
 
 
 def scan_loop(path, **kw):
@@ -65,7 +89,7 @@ class LoopRules(unittest.TestCase):
         self.assertIn("L08", rules_for(self.res, "promptonly.py"))
 
     def test_no_sdk_no_scan(self):
-        d = tempfile.mkdtemp()
+        d = scratch()
         open(os.path.join(d, "x.py"), "w").write("MAX_TURNS = 3\nfor i in range(5): pass\n")
         self.assertEqual(scan_loop(d)["findings"], [])
 
@@ -75,7 +99,7 @@ class LoopRules(unittest.TestCase):
         self.assertEqual(before, tree_hash(os.path.join(FX, "loopapp")))
 
     def test_ignore_marker(self):
-        d = tempfile.mkdtemp()
+        d = scratch()
         with open(os.path.join(d, "a.py"), "w") as fh:
             fh.write("# harness-audit: ignore\nimport anthropic\nMAX_TURNS = 5\n")
         with open(os.path.join(d, "b.py"), "w") as fh:
@@ -93,7 +117,7 @@ class LoopRules(unittest.TestCase):
         self.assertFalse([f for f in res["findings"] if f["rule"].startswith("L")])
 
     def test_bad_syntax_python_does_not_crash(self):
-        d = tempfile.mkdtemp()
+        d = scratch()
         open(os.path.join(d, "bad.py"), "w").write("import anthropic\nMAX_TURNS = 5\ndef (:\n")
         scan_loop(d)
 
@@ -118,9 +142,26 @@ class GrokInspect(unittest.TestCase):
         self.assertIn("not on PATH", r["reason"])
 
     def test_skip_is_reported_not_raised(self):
-        res = scanner.scan([os.path.join(FX, "grokproj")], datetime.date(2026, 12, 4), which=lambda _: None)
+        res = scanner.scan([os.path.join(FX, "grokproj")], datetime.date(2026, 12, 4), grok_inspect=True, which=lambda _: None)
         self.assertEqual(res["grok"]["status"], "skipped")
         self.assertIn("Skipped", scanner.render_md(res))
+        self.assertIn("not on PATH", res["grok"]["reason"])
+
+    def test_live_inspect_is_opt_in(self):
+        calls = []
+        original = grokinspect.run_inspect
+
+        def wrapped(*args, **kwargs):
+            calls.append(args)
+            return original(*args, **kwargs)
+
+        grokinspect.run_inspect = wrapped
+        try:
+            res = scanner.scan([os.path.join(FX, "grokproj")], datetime.date(2026, 12, 4))
+        finally:
+            grokinspect.run_inspect = original
+        self.assertEqual(calls, [])
+        self.assertEqual(res["grok"]["status"], "skipped")
 
     def test_parse_fixture(self):
         r = grokinspect.parse_text(open(os.path.join(FX, "grok_inspect.json")).read(), os.path.join(FX, "grokproj"))
@@ -137,7 +178,7 @@ class GrokInspect(unittest.TestCase):
         old = os.environ["PATH"]
         os.environ["PATH"] = os.path.join(FX, "bin") + os.pathsep + old
         try:
-            res = scanner.scan([os.path.join(FX, "grokproj")], datetime.date(2026, 12, 4))
+            res = scanner.scan([os.path.join(FX, "grokproj")], datetime.date(2026, 12, 4), grok_inspect=True)
         finally:
             os.environ["PATH"] = old
         self.assertEqual(res["grok"]["status"], "ok")
@@ -154,7 +195,20 @@ class GrokInspect(unittest.TestCase):
         self.assertEqual(res["grok"]["status"], "ok")
 
     def test_never_passes_trust(self):
-        self.assertNotIn("--trust", open(os.path.join(ROOT, "grokinspect.py")).read().split("subprocess.run(")[1].split(")")[0])
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(list(argv))
+            class Completed:
+                returncode = 0
+                stdout = "{}"
+                stderr = ""
+            return Completed()
+
+        grokinspect.run_inspect(FX, which=lambda name: "/usr/bin/grok" if name == "grok" else None, runner=runner)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1:], ["inspect", "--json"])
+        self.assertNotIn("--trust", calls[0])
 
 
 class EvalRun(unittest.TestCase):
@@ -169,14 +223,14 @@ class EvalRun(unittest.TestCase):
 
     def test_validate_ok_and_bad(self):
         self.assertEqual(self.call("validate", "--tasks", self.tasks)[0], 0)
-        bad = tempfile.mktemp(suffix=".json")
+        bad = scratch_file(".json")
         json.dump({"version": 1, "tasks": [{"id": "x", "prompt": "p", "check": {"type": "nope"}}]}, open(bad, "w"))
         rc, _, err = self.call("validate", "--tasks", bad)
         self.assertEqual(rc, 2)
         self.assertIn("unknown check type", err)
 
     def test_plan_prints_estimate_and_runs_nothing(self):
-        out_dir = tempfile.mkdtemp()
+        out_dir = scratch()
         rc, out, _ = self.call("plan", "--tasks", self.tasks, "--a", self.A, "--b", self.B, "--adapter", "claude")
         self.assertEqual(rc, 0)
         self.assertIn("2 x 2 x 3 = 12 harness invocations", out)
@@ -189,9 +243,16 @@ class EvalRun(unittest.TestCase):
         self.assertIn("$4.8", out)  # 12 * 40000 = 480000 tokens * $10/M
 
     def test_run_needs_yes(self):
-        rc, _, err = self.call("run", "--tasks", self.tasks, "--a", self.A, "--b", self.B, "--adapter", "mock", "--out", tempfile.mkdtemp())
+        calls = []
+        original = evalrun.invoke
+        evalrun.invoke = lambda *args, **kwargs: calls.append(args)
+        try:
+            rc, _, err = self.call("run", "--tasks", self.tasks, "--a", self.A, "--b", self.B, "--adapter", "mock", "--out", scratch())
+        finally:
+            evalrun.invoke = original
         self.assertEqual(rc, 3)
         self.assertIn("--yes", err)
+        self.assertEqual(calls, [])
 
     def test_unverified_adapters_off_by_default(self):
         for n in ("codex", "kiro", "opencode"):
@@ -204,7 +265,7 @@ class EvalRun(unittest.TestCase):
         self.assertTrue(all(evalrun.ADAPTERS[n]["status"] == "UNVERIFIED" for n in ("codex", "kiro", "opencode")))
 
     def test_mock_run_end_to_end(self):
-        out = tempfile.mkdtemp()
+        out = scratch()
         before = (tree_hash(self.A), tree_hash(self.B))
         rc, text, _ = self.call("run", "--tasks", self.tasks, "--a", self.A, "--b", self.B, "--adapter", "mock", "--yes", "--out", out)
         self.assertEqual(rc, 0, text)
@@ -216,21 +277,31 @@ class EvalRun(unittest.TestCase):
         self.assertEqual(before, (tree_hash(self.A), tree_hash(self.B)), "variant dirs were modified")
 
     def test_interleaved_order(self):
-        out = tempfile.mkdtemp()
+        out = scratch()
         self.call("run", "--tasks", self.tasks, "--a", self.A, "--b", self.B, "--adapter", "mock", "--yes", "--out", out)
         rows = json.load(open(os.path.join(out, "eval-result.json")))["rows"]
         self.assertEqual([r["variant"] for r in rows[:4]], ["A", "B", "A", "B"])
         self.assertEqual([r["variant"] for r in rows[4:6]], ["B", "A"])
 
     def test_max_invocations_refuses(self):
-        rc, _, err = self.call("run", "--tasks", self.tasks, "--a", self.A, "--b", self.B, "--adapter", "mock", "--yes", "--max-invocations", "5", "--out", tempfile.mkdtemp())
+        rc, _, err = self.call("run", "--tasks", self.tasks, "--a", self.A, "--b", self.B, "--adapter", "mock", "--yes", "--max-invocations", "5", "--out", scratch())
         self.assertEqual(rc, 3)
 
     def test_command_check_blocked_without_flag(self):
-        t = tempfile.mktemp(suffix=".json")
+        t = scratch_file(".json")
         json.dump({"version": 1, "tasks": [{"id": "c", "prompt": "p", "check": {"type": "command", "argv": ["true"]}}]}, open(t, "w"))
-        with self.assertRaises(SystemExit):
-            self.call("run", "--tasks", t, "--a", self.A, "--b", self.B, "--adapter", "mock", "--yes", "--runs", "1", "--out", tempfile.mkdtemp())
+        calls = []
+        original = evalrun.invoke
+        evalrun.invoke = lambda *args, **kwargs: calls.append(args)
+        try:
+            plan = self.call("plan", "--tasks", t, "--a", self.A, "--b", self.B, "--adapter", "mock")
+            run = self.call("run", "--tasks", t, "--a", self.A, "--b", self.B, "--adapter", "mock", "--yes", "--runs", "1", "--out", scratch())
+        finally:
+            evalrun.invoke = original
+        self.assertEqual(plan[0], 2)
+        self.assertIn("--allow-check-commands", plan[2])
+        self.assertEqual(run[0], 2)
+        self.assertEqual(calls, [])
 
     def test_claude_adapter_parse_with_shim(self):
         old = os.environ["PATH"]
@@ -278,7 +349,7 @@ class Regression(unittest.TestCase):
         self.assertIn("self-test OK", p.stdout)
 
     def test_charter_keep_lines_survive_every_proposed_variant(self):
-        d = tempfile.mkdtemp()
+        d = scratch()
         open(os.path.join(d, "AGENTS.md"), "w").write("# T\nIMPORTANT: you MUST ALWAYS be thorough.\nBe thorough.\nNever send email to customers without the owner's approval.\nMax 10 tool calls per task.\n")
         res = scanner.scan([d], datetime.date(2026, 12, 4), grok_inspect=False)
         scanner.propose_variants(res, os.path.join(d, "_o"))
@@ -289,7 +360,7 @@ class Regression(unittest.TestCase):
             self.assertFalse([l for l in removed if "Never send email" in l and not any("Never send email" in a for a in added)])
 
     def test_code_scan_skips_credential_names_before_read(self):
-        d = tempfile.mkdtemp()
+        d = scratch()
         secret = 'SERVICE_PASSWORD="my-dummy-private-value"'
         open(os.path.join(d, "credentials.py"), "w").write(f"import openai\nMAX_TURNS = 5 # {secret}\n")
         open(os.path.join(d, "secrets.py"), "w").write("import anthropic\nMAX_TURNS = 3\n")
@@ -302,9 +373,27 @@ class Regression(unittest.TestCase):
         self.assertNotIn("tokens.ts", names)
         self.assertNotIn("my-dummy-private-value", json.dumps(res["findings"]))
         self.assertIn("agent.py", names)
+        nested = os.path.join(d, "secrets")
+        os.makedirs(nested)
+        open(os.path.join(nested, "agent.py"), "w").write("import openai\nMAX_TURNS = 9\n")
+        res = scanner.scan([d], datetime.date(2026, 12, 4), grok_inspect=False)
+        self.assertFalse(any("secrets" in f["file"] for f in res["findings"]))
+
+    def test_copy_variant_skips_symlinks_outside_the_tree(self):
+        src = scratch()
+        outside = scratch()
+        open(os.path.join(src, "inside.txt"), "w").write("inside")
+        open(os.path.join(outside, "secret.txt"), "w").write("outside-secret")
+        os.symlink(os.path.join(outside, "secret.txt"), os.path.join(src, "leak"))
+        os.symlink("inside.txt", os.path.join(src, "local-link"))
+        dst = os.path.join(scratch(), "copy")
+        evalrun.copy_variant(src, None, dst)
+        self.assertFalse(os.path.exists(os.path.join(dst, "leak")))
+        self.assertTrue(os.path.islink(os.path.join(dst, "local-link")))
+        self.assertEqual(open(os.path.join(dst, "inside.txt")).read(), "inside")
 
     def test_propose_drops_only_whole_line_filler(self):
-        d = tempfile.mkdtemp()
+        d = scratch()
         open(os.path.join(d, "AGENTS.md"), "w").write("Be thorough.\nBe thorough: do not deploy to production.\n")
         res = scanner.scan([d], datetime.date(2026, 12, 4), grok_inspect=False)
         made = scanner.propose_variants(res, os.path.join(d, "_o"))
@@ -316,7 +405,7 @@ class Regression(unittest.TestCase):
         self.assertTrue(any(l.startswith(" ") and "do not deploy to production" in l for l in body.splitlines()))
 
     def test_propose_json_fields_diff_the_original_document(self):
-        d = tempfile.mkdtemp()
+        d = scratch()
         profile_dir = os.path.join(d, "agents", "bot")
         routine_dir = os.path.join(d, "automations", "daily")
         os.makedirs(profile_dir)

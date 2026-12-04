@@ -25,7 +25,7 @@
     },
     "engos-audit-harness": {
       "summary": "Use when asked to audit, slim down or re-tune the scaffolding around an AI model after a model upgrade: instruction files, steering, rules, skills, agent configs, hooks, routine prompts, bot charters, loop limits, or the loop code of an agent app (Python/TypeScript Agent SDK). Works for Claude Code, Codex, Grok Build, Kiro, OpenCode and Grok Bot. Report-only: it finds old-model scaffolding, proposes a stripped variant as a diff that is never applied, and can optionally A/B test the change (spends tokens, off unless the user opts in).",
-      "descriptor_sha256": "60254c0a0011ee5c356509c93cf68697da9093f99e6e63cffff5e840a83c1b62"
+      "descriptor_sha256": "ddc78e22ab5bf4715ba8786d5752074a5e76183cc7cfb21146e601eaf662b851"
     },
     "engos-audit-opex-incident-review": {
       "summary": "Generate an evidence-backed Daily OpEx Digest and optional incident drill-downs from current Jira incidents, prior snapshots, DPAs, and postmortems. Use for decisions, owner accountability, daily progress, stalled work, estate patterns, SLA tracking, Five Whys, and executive meeting preparation.",

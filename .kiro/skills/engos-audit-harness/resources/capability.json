@@ -374,7 +374,7 @@
     "portfolio_action": "draft_new_skill_pending_review",
     "routing_fitness": {
       "schema_version": "RoutingFitness.v1",
-      "mapping_status": "source_derived_draft",
+      "mapping_status": "stale",
       "task_phases": {
         "kind": "source_conditions",
         "clauses": [
@@ -385,7 +385,7 @@
               "path": "ssot/engos-audit-harness.md",
               "start_line": 13,
               "end_line": 13,
-              "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+              "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
             }
           },
           {
@@ -395,17 +395,17 @@
               "path": "ssot/engos-audit-harness.md",
               "start_line": 21,
               "end_line": 21,
-              "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+              "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
             }
           },
           {
-            "text": "1. Inventory what exists and what actually loads.\n   - `python3 resources/scanner.py <scope> --out <report-dir> [--target-model NAME] [--charter-dir DIR]`\n   - The scanner covers instruction, steering, skill, agent, and permission files for all six harnesses and, by default, agent loop code (`--no-code` to skip).\n   - `grok inspect --json` (Grok Build): the scanner runs it per scope root when `grok` is on PATH and reconciles the reported rule files and token counts with its own list. H20 means a file exists but is not loaded, or is loaded but not on the surface list. H21 means reported tokens differ by more than 2x from the estimate. If `grok` is not on PATH the report says so and the scan continues. `--grok-inspect-file FILE` uses a saved output. `--no-grok-inspect` turns it off. The JSON key names are not fully documented, so the parser is best-effort and marked UNVERIFIED. It never passes `--trust`.\n   - For other harnesses, ask what really loaded and diff it against the scanner's list: Claude Code `/context`, `/memory`, `/hooks`, `/permissions`; Codex `/hooks`; Kiro `/context show`, `/hooks`. OpenCode and Grok Bot have no documented loaded-list command; use the static view.\n   - If the harness ships its own audit, run it too and merge: Claude Code `/doctor prompt-audit [path]` for instruction files and `/claude-api harness-audit` for your own loop code only.\n2. Classify each scanner candidate. For each finding give file:line, the pattern, the assumption behind it, the model it was tuned for, confidence, and class:\n   - A: a guard the model now supplies itself (removal candidate, test alone).\n   - B: a per-model setting (re-set for the target model, or mark \"measure\").\n   - C: a measured value such as a cap, budget, or threshold (keep only with a recorded measurement).\n   - D: a fact or boundary the model cannot supply (KEEP; check it is enforced in a hook or deny rule).\n   - A finding you cannot tie to a catalog rule plus evidence in the repo is not a finding.\n   - Loop-code rules in `resources/rules.json` (catalog 0.2.0): L01 hard-coded turn, iteration, or retry caps; L02 forced plan-then-act; L03 manual context truncation; L04 model-name branching and pinned dated model ids; L05 old-model scaffolding in prompt strings (shouting, forced order, filler, scratchpad tags, assistant prefill); L06 per-turn reminders and budget countdowns; L07 boundary inventory (permission callbacks, allow/deny lists, sandbox, budget caps, hooks: KEEP); L08 a prompt-only \"never do X\" with no structural boundary in the file (ADD enforcement, keep the prose); L09 short timeouts and poll loops.\n   - Caps near cost, safety, or rate-limit words are reported as boundaries (class D, info). Caps with a measurement note are class C info. A file can opt out with `harness-audit: ignore` in its first 8 lines.\n3. Propose a stripped variant as a diff. Do not apply it. Build variant B in a scratch copy: one short instruction file with only hard rules and environment facts, plus a budget line. Emit `diff -u` per file. `--propose DIR` writes the mechanical ones. Mechanical edits (de-shout, drop pure filler) are labelled \"mechanical\". Everything else is \"behavioral\" and must be measured. Dedup edits (H07) go in a separate diff and name the one file that keeps the rule. When the files are shared by several agents (charters), propose one shared base plus short per-agent deltas, and prove with a keep-phrase check that every safety, no-send, quota, tagging, and role-boundary rule is still present in base plus delta. Rules a charter should have but lacks are listed as ADDED, with their source, for the owner to approve. Never slip them in.\n4. Optional A/B eval. This step is off by default. It spends tokens and needs the user's explicit OK. Never run it for a finding you could settle by reading.\n   - Freeze 10 or more real past tasks with checkable outcomes in a task file. The format is in the `resources/evalrun.py` header: `{version, name, model, fixture, tasks:[{id, prompt, timeout_s, max_turns, check, notes}]}`. Checks are contains, not_contains, regex, equals, file_exists, file_contains, all_of, any_of, and command. Add the failure each removed guard was written for, or the removal passes by default.\n   - Put variant A (current files) and variant B (proposed files) in two directories.\n   - `python3 resources/evalrun.py plan --tasks T.json --a A --b B --adapter ADAPTER [--runs 3] [--price-per-mtok X]` prints the invocation count and a token or dollar ESTIMATE and runs nothing. Show it to the user.\n   - Only after the user agrees: the same command with `run --yes [--max-invocations N --budget-usd X --out DIR]`. Use 3 runs per task per variant, interleaved, each in a fresh scratch copy. The agent gets read-only tools unless `--allow-write`. Measure pass rate, cost (UNKNOWN when the adapter did not report it), wall time with min and max, turns, and tokens.\n   - Adapters in `resources/evalrun.py`: `claude` and `grok` are on by default (documented command line and JSON output; smoke-test one task first). `codex`, `kiro`, and `opencode` are UNVERIFIED and off unless `--enable-unverified NAME`. `mock` is an offline test adapter.\n   - Read results as a smoke signal, not a significance test. A pass-rate drop on any task blocks adoption of that change. Change one behavioral finding at a time.\n5. Report, then stop. Order: summary (3-5 bullets), inventory table (tokens loaded every session), findings by class, keep-list, proposed diff paths, eval results if run, and what you did not check. Re-audit at the next model release and at the next harness change.",
+            "text": "1. Inventory what exists and what actually loads.\n   - `python3 resources/scanner.py <scope> --out <report-dir> [--target-model NAME] [--charter-dir DIR]`\n   - The scanner covers instruction, steering, skill, agent, and permission files for all six harnesses and, by default, agent loop code (`--no-code` to skip).\n   - Live `grok inspect --json` (Grok Build) is off unless you pass `--grok-inspect`. It does not run just because `grok` is on PATH, and it never passes `--trust`. `--grok-inspect-file FILE` reads a saved output and does not launch `grok`. When it runs, the scanner reconciles the reported rule files and token counts with its own list. H20 means a file exists but is not loaded, or is loaded but not on the surface list. H21 means reported tokens differ by more than 2x from the estimate. If the command is skipped or `grok` is not on PATH, the report says so and the scan continues. The JSON key names are not fully documented, so the parser is best-effort and marked UNVERIFIED.\n   - For other harnesses, ask what really loaded and diff it against the scanner's list: Claude Code `/context`, `/memory`, `/hooks`, `/permissions`; Codex `/hooks`; Kiro `/context show`, `/hooks`. OpenCode and Grok Bot have no documented loaded-list command; use the static view.\n   - If the harness ships its own audit, run it too and merge: Claude Code `/doctor prompt-audit [path]` for instruction files and `/claude-api harness-audit` for your own loop code only.\n2. Classify each scanner candidate. For each finding give file:line, the pattern, the assumption behind it, the model it was tuned for, confidence, and class:\n   - A: a guard the model now supplies itself (removal candidate, test alone).\n   - B: a per-model setting (re-set for the target model, or mark \"measure\").\n   - C: a measured value such as a cap, budget, or threshold (keep only with a recorded measurement).\n   - D: a fact or boundary the model cannot supply (KEEP; check it is enforced in a hook or deny rule).\n   - A finding you cannot tie to a catalog rule plus evidence in the repo is not a finding.\n   - Loop-code rules in `resources/rules.json` (catalog 0.2.0): L01 hard-coded turn, iteration, or retry caps; L02 forced plan-then-act; L03 manual context truncation; L04 model-name branching and pinned dated model ids; L05 old-model scaffolding in prompt strings (shouting, forced order, filler, scratchpad tags, assistant prefill); L06 per-turn reminders and budget countdowns; L07 boundary inventory (permission callbacks, allow/deny lists, sandbox, budget caps, hooks: KEEP); L08 a prompt-only \"never do X\" with no structural boundary in the file (ADD enforcement, keep the prose); L09 short timeouts and poll loops.\n   - Caps near cost, safety, or rate-limit words are reported as boundaries (class D, info). Caps with a measurement note are class C info. A file can opt out with `harness-audit: ignore` in its first 8 lines.\n3. Propose a stripped variant as a diff. Do not apply it. Build variant B in a scratch copy: one short instruction file with only hard rules and environment facts, plus a budget line. Emit `diff -u` per file. `--propose DIR` writes the mechanical ones. Mechanical edits (de-shout, drop pure filler) are labelled \"mechanical\". Everything else is \"behavioral\" and must be measured. Dedup edits (H07) go in a separate diff and name the one file that keeps the rule. When the files are shared by several agents (charters), propose one shared base plus short per-agent deltas, and prove with a keep-phrase check that every safety, no-send, quota, tagging, and role-boundary rule is still present in base plus delta. Rules a charter should have but lacks are listed as ADDED, with their source, for the owner to approve. Never slip them in.\n4. Optional A/B eval. This step is off by default. It spends tokens and needs the user's explicit OK. Never run it for a finding you could settle by reading.\n   - Freeze 10 or more real past tasks with checkable outcomes in a task file. The format is in the `resources/evalrun.py` header: `{version, name, model, fixture, tasks:[{id, prompt, timeout_s, max_turns, check, notes}]}`. Checks are contains, not_contains, regex, equals, file_exists, file_contains, all_of, any_of, and command. Add the failure each removed guard was written for, or the removal passes by default.\n   - Put variant A (current files) and variant B (proposed files) in two directories.\n   - `python3 resources/evalrun.py plan --tasks T.json --a A --b B --adapter ADAPTER [--runs 3] [--price-per-mtok X]` prints the invocation count and a token or dollar ESTIMATE and runs nothing. Show it to the user.\n   - Only after the user agrees: the same command with `run --yes [--max-invocations N --budget-usd X --out DIR]`. Use 3 runs per task per variant, interleaved, each in a fresh scratch copy. The agent gets read-only tools unless `--allow-write`. Measure pass rate, cost (UNKNOWN when the adapter did not report it), wall time with min and max, turns, and tokens.\n   - Adapters in `resources/evalrun.py`: `claude` and `grok` are on by default (documented command line and JSON output; smoke-test one task first). `codex`, `kiro`, and `opencode` are UNVERIFIED and off unless `--enable-unverified NAME`. `mock` is an offline test adapter.\n   - Read results as a smoke signal, not a significance test. A pass-rate drop on any task blocks adoption of that change. Change one behavioral finding at a time.\n5. Report, then stop. Order: summary (3-5 bullets), inventory table (tokens loaded every session), findings by class, keep-list, proposed diff paths, eval results if run, and what you did not check. Re-audit at the next model release and at the next harness change.",
             "heading": "Workflow",
             "source": {
               "path": "ssot/engos-audit-harness.md",
               "start_line": 25,
               "end_line": 47,
-              "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+              "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
             }
           },
           {
@@ -415,7 +415,7 @@
               "path": "ssot/engos-audit-harness.md",
               "start_line": 49,
               "end_line": 49,
-              "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+              "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
             }
           },
           {
@@ -425,7 +425,7 @@
               "path": "ssot/engos-audit-harness.md",
               "start_line": 56,
               "end_line": 56,
-              "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+              "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
             }
           },
           {
@@ -435,7 +435,7 @@
               "path": "ssot/engos-audit-harness.md",
               "start_line": 99,
               "end_line": 103,
-              "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+              "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
             }
           }
         ]
@@ -454,7 +454,7 @@
               "path": "ssot/engos-audit-harness.md",
               "start_line": 87,
               "end_line": 93,
-              "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+              "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
             }
           }
         ]
@@ -469,7 +469,7 @@
               "path": "ssot/engos-audit-harness.md",
               "start_line": 87,
               "end_line": 93,
-              "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+              "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
             }
           },
           {
@@ -479,7 +479,7 @@
               "path": "ssot/engos-audit-harness.md",
               "start_line": 105,
               "end_line": 105,
-              "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+              "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
             }
           }
         ]
@@ -492,8 +492,8 @@
       },
       "provenance": {
         "ssot_path": "ssot/engos-audit-harness.md",
-        "ssot_sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec",
-        "effective_sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec",
+        "ssot_sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87",
+        "effective_sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87",
         "resources": [],
         "extractor_version": "source-clauses.v1",
         "binding_scope": "SSOT and CapabilityResourceMap.v1 closure; other external references are not resolved",
@@ -506,7 +506,7 @@
                 "path": "ssot/engos-audit-harness.md",
                 "start_line": 17,
                 "end_line": 17,
-                "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
               }
             }
           ],
@@ -518,7 +518,7 @@
                 "path": "ssot/engos-audit-harness.md",
                 "start_line": 97,
                 "end_line": 97,
-                "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
               }
             },
             {
@@ -528,7 +528,7 @@
                 "path": "ssot/engos-audit-harness.md",
                 "start_line": 99,
                 "end_line": 103,
-                "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
               }
             },
             {
@@ -538,7 +538,7 @@
                 "path": "ssot/engos-audit-harness.md",
                 "start_line": 105,
                 "end_line": 105,
-                "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
               }
             }
           ],
@@ -550,7 +550,7 @@
                 "path": "ssot/engos-audit-harness.md",
                 "start_line": 71,
                 "end_line": 75,
-                "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
               }
             }
           ],
@@ -562,7 +562,7 @@
                 "path": "ssot/engos-audit-harness.md",
                 "start_line": 79,
                 "end_line": 79,
-                "sha256": "1a1924c5ea3b5d738cca6b58c5dc789621ba0dd81e7fb5e0cd8d065778528eec"
+                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
               }
             }
           ]
@@ -577,7 +577,7 @@
           "shape"
         ],
         "curated_binding": "preserved_not_independently_revalidated",
-        "mapping_sha256": "bb0ca286441ec7fb8b9f1e6d81193f2d38e768de11ee9e53a1fc8f574cc61c8b"
+        "mapping_sha256": "75731742c674184617f8015e736f13cb241b560f9c1a571f6e167b9e9d94d2fa"
       },
       "unresolved_fields": [
         "task_phase_interpretation",

@@ -18,13 +18,13 @@ PATH_KEYS = ("path", "file", "filePath", "file_path", "filepath", "location")
 TOKEN_KEYS = re.compile(r"(?i)^(approx_?tokens?|approximate_?tokens?|token_?count|tokens?|est_?tokens?)$")
 
 
-def run_inspect(cwd, timeout=25, which=shutil.which):
+def run_inspect(cwd, timeout=25, which=shutil.which, runner=subprocess.run):
     exe = which("grok")
     if not exe:
         return {"status": "skipped", "reason": "grok is not on PATH; skipped (no loaded-vs-exists check)", "cwd": cwd, "entries": []}
+    argv = [exe, "inspect", "--json"]
     try:
-        p = subprocess.run([exe, "inspect", "--json"], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, timeout=timeout)
+        p = runner(argv, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return {"status": "error", "reason": f"grok inspect timed out after {timeout}s", "cwd": cwd, "entries": []}
     except OSError as e:

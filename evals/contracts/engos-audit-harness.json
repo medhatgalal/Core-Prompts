@@ -9,7 +9,7 @@
     "efd3fb6e24ed70b5fad0ba5a03f9cbe9b245787a233c6207a8f50d51b2527118",
     "b8115b05d289418283be8d62fdff4f19bf393995cb61a1d4e4fb721491651183",
     "18160011208323587acde1587fc5bc386ac092f76db053537f025401039c1e8f",
-    "211745c7370cf0f25a1081e0385a9bd8a9503609af145f82d2b499b22e889f66",
+    "e8f60499f9ecf9ad08591f729fd4911e19caa582b26948b0625ba27ed52e28ce",
     "22bc66448bec50c32e054f3177a9e56dcb014fe8466b068ba76c2470c4455ac4",
     "f3e0d16ad0e3702c4f67a43f081c7899a7d262b6209f42b0df828f2020978a32",
     "9420ae5c580c906e99408efef8fee60e35f7d7ee0a14cb6f5aac3509e4cd6464",
@@ -82,9 +82,9 @@
       "text": "State the scope and the target model at the top of the report. A setting is a per-model artifact: with two models in play, run once per model. Do not ask the user to restate a scope that is already the current directory."
     },
     {
-      "sha256": "211745c7370cf0f25a1081e0385a9bd8a9503609af145f82d2b499b22e889f66",
+      "sha256": "e8f60499f9ecf9ad08591f729fd4911e19caa582b26948b0625ba27ed52e28ce",
       "source": "ssot/engos-audit-harness.md",
-      "text": "- `grok inspect --json` (Grok Build): the scanner runs it per scope root when `grok` is on PATH and reconciles the reported rule files and token counts with its own list. H20 means a file exists but is not loaded, or is loaded but not on the surface list. H21 means reported tokens differ by more than 2x from the estimate. If `grok` is not on PATH the report says so and the scan continues. `--grok-inspect-file FILE` uses a saved output. `--no-grok-inspect` turns it off. The JSON key names are not fully documented, so the parser is best-effort and marked UNVERIFIED. It never passes `--trust`."
+      "text": "- Live `grok inspect --json` (Grok Build) is off unless you pass `--grok-inspect`. It does not run just because `grok` is on PATH, and it never passes `--trust`. `--grok-inspect-file FILE` reads a saved output and does not launch `grok`. When it runs, the scanner reconciles the reported rule files and token counts with its own list. H20 means a file exists but is not loaded, or is loaded but not on the surface list. H21 means reported tokens differ by more than 2x from the estimate. If the command is skipped or `grok` is not on PATH, the report says so and the scan continues. The JSON key names are not fully documented, so the parser is best-effort and marked UNVERIFIED."
     },
     {
       "sha256": "22bc66448bec50c32e054f3177a9e56dcb014fe8466b068ba76c2470c4455ac4",

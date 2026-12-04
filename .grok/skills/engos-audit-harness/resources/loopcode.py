@@ -69,7 +69,7 @@ def discover_code(roots, skip_dirs, seen_real, max_files=2000, skip_file_pats=()
     for root in roots:
         root = os.path.abspath(root)
         for dp, dns, fns in os.walk(root, followlinks=False):
-            dns[:] = [d for d in dns if d not in skip_dirs and not d.startswith(".")]
+            dns[:] = [d for d in dns if d not in skip_dirs and not d.startswith(".") and not any(fnmatch.fnmatch(d.lower(), pat) for pat in skip_file_pats)]
             for fn in fns:
                 ext = os.path.splitext(fn)[1]
                 if ext not in CODE_EXT or fn.endswith((".d.ts", ".min.js")):

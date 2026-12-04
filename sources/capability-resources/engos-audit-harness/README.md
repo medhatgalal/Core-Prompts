@@ -9,7 +9,7 @@ Kiro, OpenCode and Grok Bot, estimates size, and flags old-model scaffolding fro
 ## Run
     python3 scanner.py ROOT [ROOT ...] [--charter-dir DIR] [--out DIR] [--json] [--today YYYY-MM-DD]
                             [--target-model NAME] [--propose DIR] [--include-third-party]
-                            [--no-code] [--no-grok-inspect] [--grok-inspect-file FILE]
+                            [--no-code] [--grok-inspect] [--grok-inspect-file FILE]
     python3 scanner.py --self-test
     python3 -m unittest discover -s tests          # 35+ offline tests, spend nothing
 
@@ -24,9 +24,9 @@ Kiro, OpenCode and Grok Bot, estimates size, and flags old-model scaffolding fro
 - `--propose` writes candidate unified diffs for mechanical edits only. Keep-list lines (security, permissions, money, identity) are never touched.
 - Token counts are chars/4 estimates unless `grok inspect` reported them. Every finding is a hypothesis to measure.
 - Loop code: files importing an LLM/agent SDK get L01-L09; put `harness-audit: ignore` in the first 8 lines to exclude a file.
-- `grok inspect --json` runs only if `grok` is on PATH (never with `--trust`); otherwise the report says it was skipped.
+- `grok inspect --json` is opt-in (`--grok-inspect`) and never passes `--trust`. A saved file is `--grok-inspect-file`. Neither runs just because `grok` is on PATH.
 - A/B eval: `claude` and `grok` adapters on by default; `codex`, `kiro`, `opencode` are UNVERIFIED and need `--enable-unverified NAME`.
-  Neither default adapter was executed on the box this was written on (no CLI installed): smoke-test one task first.
+  Neither default adapter was executed where this package was written (no CLI installed): smoke-test one task first.
 
 ## Files
 - `scanner.py` discovery, size, config rules, report, CLI

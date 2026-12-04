@@ -12,7 +12,7 @@ credential-like files. Every finding is a hypothesis to measure, not a verdict.
 
 Usage:
   scanner.py ROOT [ROOT ...] [--out DIR] [--json] [--today YYYY-MM-DD]
-                   [--target-model NAME] [--propose DIR] [--max-findings N]
+                   [--target-model NAME] [--propose DIR] [--grok-inspect] [--grok-inspect-file FILE]
   scanner.py --self-test
 """
 import argparse, datetime, difflib, fnmatch, hashlib, json, os, re, sys
@@ -83,14 +83,18 @@ def match_surface(rel):
     return None
 
 
+def sensitive_name(name):
+    return any(fnmatch.fnmatch(name.lower(), pat) for pat in SKIP_FILE_PAT)
+
+
 def discover(roots, include_third_party=False, extra_md_dirs=()):
     seen, out = set(), []
     for root in roots:
         root = os.path.abspath(root)
         for dp, dns, fns in os.walk(root, followlinks=False):
-            dns[:] = [d for d in dns if d not in SKIP_DIRS]
+            dns[:] = [d for d in dns if d not in SKIP_DIRS and not sensitive_name(d)]
             for fn in fns:
-                if any(fnmatch.fnmatch(fn.lower(), p) for p in SKIP_FILE_PAT):
+                if sensitive_name(fn):
                     # allow SKILL.md etc. that merely contain 'token' in path? no: name only
                     continue
                 full = os.path.join(dp, fn)
@@ -204,7 +208,7 @@ def finding(rid, rules_by_id, f, msg, evidence=None, line=None, count=None, sev=
 
 
 def scan(roots, today, max_findings=0, target_model=None, include_third_party=False, extra_md_dirs=(),
-         code=True, grok_inspect=True, grok_inspect_file=None, which=None):
+         code=True, grok_inspect=False, grok_inspect_file=None, which=None):
     R = load_rules()
     rules = {r["id"]: r for r in R["rules"]}
     keep_re = re.compile(R["keep_patterns"]["regex"])
@@ -278,9 +282,9 @@ def scan(roots, today, max_findings=0, target_model=None, include_third_party=Fa
                     stale.append((n, l, "pinned older model name"))
             gone = []
             for n, l in ls:
-                for p in re.findall(r"`(/(?:workspace|home/box)/[A-Za-z0-9_./ -]{3,}?)`|(?<![\w`])(/workspace/[A-Za-z0-9_./-]{3,})", l):
-                    p = (p[0] or p[1]).rstrip(".,;:)")
-                    if "*" in p or "<" in p:
+                for p in re.findall(r"`(/[^`\s*]{3,})`", l):
+                    p = p.rstrip(".,;:)")
+                    if "<" in p:
                         continue
                     if not os.path.lexists(p):
                         gone.append((n, l, f"path does not exist: {p}"))
@@ -463,8 +467,8 @@ def scan(roots, today, max_findings=0, target_model=None, include_third_party=Fa
             findings.extend(loopcode.scan_code_file(cf, ctext, R))
         files.extend(code_files)
     # ---- v0.2: grok inspect --json (loaded-vs-exists)
-    grok = {"status": "skipped", "reason": "disabled (--no-grok-inspect)", "runs": []}
-    if grok_inspect:
+    grok = {"status": "skipped", "reason": "disabled (pass --grok-inspect to run it, or --grok-inspect-file for saved output)", "runs": []}
+    if grok_inspect or grok_inspect_file:
         runs = []
         if grok_inspect_file:
             r = grokinspect.parse_text(open(grok_inspect_file, encoding="utf-8").read(), os.path.abspath(roots[0]))
@@ -638,7 +642,7 @@ def render_md(res, top=15):
                 A(f"| `{t['path']}` | {int(t['grok']):,} | {t['scanner']:,} |")
     else:
         why = g.get("reason") or "; ".join(r["reason"] for r in g.get("runs", []) if r.get("reason")) or "not run"
-        A(f"- Skipped: {why}. Loaded-vs-exists check (H20/H21) not performed; install Grok Build and re-run to add it.")
+        A(f"- Skipped: {why}. Loaded-vs-exists check (H20/H21) not performed.")
     A("")
     A("## Largest always-loaded files")
     A("")
@@ -682,18 +686,22 @@ def render_md(res, top=15):
 
 
 def self_test():
+    import shutil
     import tempfile
     d = tempfile.mkdtemp()
-    os.makedirs(os.path.join(d, ".kiro/steering"))
-    open(os.path.join(d, "AGENTS.md"), "w").write("# T\nIMPORTANT: you MUST ALWAYS be thorough. NEVER skip. CRITICAL: DO NOT stop.\nBe thorough.\nMax 10 tool calls per task.\nNever push to production without approval from the owner.\n")
-    open(os.path.join(d, "CLAUDE.md"), "w").write("Always push to production when tests pass and the owner is away for the day.\n")
-    res = scan([d], datetime.date.today())
-    ids = {x["rule"] for x in res["findings"]}
-    assert {"H01", "H04", "H05", "H09", "H14"} <= ids, ids
-    before = open(os.path.join(d, "AGENTS.md")).read()
-    propose_variants(res, os.path.join(d, "_out"))
-    assert open(os.path.join(d, "AGENTS.md")).read() == before, "scanner modified a source file"
-    print("self-test OK:", sorted(ids))
+    try:
+        os.makedirs(os.path.join(d, ".kiro/steering"))
+        open(os.path.join(d, "AGENTS.md"), "w").write("# T\nIMPORTANT: you MUST ALWAYS be thorough. NEVER skip. CRITICAL: DO NOT stop.\nBe thorough.\nMax 10 tool calls per task.\nNever push to production without approval from the owner.\n")
+        open(os.path.join(d, "CLAUDE.md"), "w").write("Always push to production when tests pass and the owner is away for the day.\n")
+        res = scan([d], datetime.date.today())
+        ids = {x["rule"] for x in res["findings"]}
+        assert {"H01", "H04", "H05", "H09", "H14"} <= ids, ids
+        before = open(os.path.join(d, "AGENTS.md")).read()
+        propose_variants(res, os.path.join(d, "_out"))
+        assert open(os.path.join(d, "AGENTS.md")).read() == before, "scanner modified a source file"
+        print("self-test OK:", sorted(ids))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def main():
@@ -705,7 +713,7 @@ def main():
     ap.add_argument("--include-third-party", action="store_true", help="also scan plugin/marketplace caches")
     ap.add_argument("--charter-dir", action="append", default=[], help="dir whose *.md files are bot charters (always-loaded profiles)")
     ap.add_argument("--no-code", action="store_true", help="skip loop-code rules L01-L09")
-    ap.add_argument("--no-grok-inspect", action="store_true", help="do not run `grok inspect --json`")
+    ap.add_argument("--grok-inspect", action="store_true", help="run `grok inspect --json` when grok is on PATH; never passes --trust")
     ap.add_argument("--grok-inspect-file", help="use a saved `grok inspect --json` output instead of running grok")
     a = ap.parse_args()
     if a.self_test:
@@ -714,7 +722,7 @@ def main():
         ap.error("give at least one ROOT")
     today = datetime.date.fromisoformat(a.today) if a.today else datetime.date.today()
     res = scan(a.roots, today, target_model=a.target_model, include_third_party=a.include_third_party, extra_md_dirs=a.charter_dir,
-               code=not a.no_code, grok_inspect=not a.no_grok_inspect, grok_inspect_file=a.grok_inspect_file)
+               code=not a.no_code, grok_inspect=a.grok_inspect, grok_inspect_file=a.grok_inspect_file)
     md = render_md(res)
     ser = {"today": res["today"], "target_model": res["target_model"], "catalog_version": res["catalog_version"], "grok_inspect": res["grok"],
            "files": [{k: v for k, v in f.items() if k not in ("real",)} for f in res["files"]],
