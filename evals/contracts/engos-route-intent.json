@@ -72,6 +72,7 @@
     "6d62442c1456ffd46371e8c7b701487c42ede0882256411135a6ab3c47f68743",
     "5387d8636d1041e29a26269794a10c2ffce53baeef3bf14423a92a87149a2277",
     "97f24215368ef909e14a9fdaf682ee61d2a0f179a0b66f0756671955348f34f1",
+    "5088d305d2e995775db44be829fac613152c5dd2fad541a331c25737f8124d9b",
     "166b10e0e62b966421a7abf1c45d78f793af804050903335cafda9df01b3a4e3",
     "a7129f8704e2d87e595edf372dae21d093cff9b559e4ee0dc6bb6c75b5c2be4a",
     "4dffe7faec2e5b57d335d17f5cb9248a625291c5741a651d14d052c019961bf3",
@@ -525,6 +526,11 @@
       "sha256": "97f24215368ef909e14a9fdaf682ee61d2a0f179a0b66f0756671955348f34f1",
       "source": "sources/capability-resources/engos-route-intent/routing-relations.json",
       "text": "\"summary\": \"Audit a feature\\u2019s stated scope against code, tests, configuration, specifications, tickets, and Git history, then report completion states, drift, gaps, and shipping priorities. Use for feature readiness; do not use for repository-wide health or Git-only activity reports.\","
+    },
+    {
+      "sha256": "5088d305d2e995775db44be829fac613152c5dd2fad541a331c25737f8124d9b",
+      "source": "sources/capability-resources/engos-route-intent/routing-relations.json",
+      "text": "\"summary\": \"Use when asked to audit, slim down or re-tune the scaffolding around an AI model after a model upgrade: instruction files, steering, rules, skills, agent configs, hooks, routine prompts, bot charters, loop limits, or the loop code of an agent app (Python/TypeScript Agent SDK). Works for Claude Code, Codex, Grok Build, Kiro, OpenCode and Grok Bot. Report-only: it finds old-model scaffolding, proposes a stripped variant as a diff that is never applied, and can optionally A/B test the change (spends tokens, off unless the user opts in).\","
     },
     {
       "sha256": "166b10e0e62b966421a7abf1c45d78f793af804050903335cafda9df01b3a4e3",

@@ -1151,6 +1151,32 @@ Follow with:
 
 > Now give the high-severity findings to `engos-design-architecture` as measured inputs. Design the target boundaries, contracts, validation, and migration without repeating the metric scan or editing files yet.
 
+### `engos-audit-harness`
+
+Use when instruction files, steering, skills, hooks, or agent loop code were written for an older model and you want a smaller variant without applying it. This is not a structural codebase-health audit and not permission to edit the scanned tree.
+
+Ask:
+
+> Use `engos-audit-harness` on this repo after the model upgrade. Cover instruction files and agent loop code. Propose a stripped variant as diffs. Do not apply them and do not run an eval.
+
+Expected output:
+
+- `scan-<date>.md` and `scan-<date>.json` under a report directory you create
+- findings in classes A-D, with class D security, permission, money, and identity lines kept
+- unapplied unified diffs, split into mechanical and behavioral
+- a keep-list and an explicit list of what was not checked, including any skipped `grok inspect`
+- no change to scanned-file hashes
+
+The bundled tools are standard-library Python 3. From the skill directory:
+
+```bash
+python3 resources/scanner.py . --out /tmp/harness-audit
+python3 resources/scanner.py --self-test
+python3 -m unittest discover -s resources/tests
+```
+
+From inside `resources/`, the same checks are `python3 scanner.py --self-test` and `python3 -m unittest discover -s tests`. `python3 resources/evalrun.py plan ...` only prints an estimate. `run --yes` spends tokens and stays off until you opt in.
+
 ### `engos-delivery-implement-slice`
 
 Use when an accepted task or clear request is ready for one bounded implementation.

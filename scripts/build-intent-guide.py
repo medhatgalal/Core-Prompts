@@ -5,7 +5,9 @@ import argparse, hashlib, html, json, re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PRIMARY = "https://gitlab.appian-stratus.com/medhat.galal/core-prompts"
+# Public guide links. RELEASE_SOURCE.env keeps the GitLab remote for release
+# flow and is not read here.
+PRIMARY = "https://github.com/medhatgalal/Core-Prompts"
 MIRROR = "https://github.com/medhatgalal/Core-Prompts"
 
 

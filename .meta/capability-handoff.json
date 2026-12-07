@@ -505,6 +505,111 @@
       "advisory_only": true
     },
     {
+      "slug": "engos-audit-harness",
+      "display_name": "Cross-Harness Scaffolding Audit",
+      "capability_type": "skill",
+      "summary": "Use when asked to audit, slim down or re-tune the scaffolding around an AI model after a model upgrade: instruction files, steering, rules, skills, agent configs, hooks, routine prompts, bot charters, loop limits, or the loop code of an agent app (Python/TypeScript Agent SDK). Works for Claude Code, Codex, Grok Build, Kiro, OpenCode and Grok Bot. Report-only: it finds old-model scaffolding, proposes a stripped variant as a diff that is never applied, and can optionally A/B test the change (spends tokens, off unless the user opts in).",
+      "role": "analyst",
+      "domain_tags": [
+        "review",
+        "engos",
+        "audit",
+        "harness"
+      ],
+      "required_inputs": [
+        "A scope: a repository or directory. Default is the current directory when the user does not name one.",
+        "A target model. Default is the model this harness is running now. Name it in the report.",
+        "Optional bot-charter directories passed to `--charter-dir`.",
+        "Optional saved `grok inspect --json` output passed to `--grok-inspect-file`.",
+        "For the optional eval only: a task file, variant A and variant B directories, an adapter name, and an explicit user OK before `run --yes`."
+      ],
+      "expected_outputs": [
+        "deterministic summary",
+        "uplift payload",
+        "capability recommendation",
+        "deployment guidance"
+      ],
+      "tool_policy": {
+        "scope": "uac_intake_only",
+        "allowed": [
+          "deterministic classification",
+          "metadata publication",
+          "surface generation"
+        ],
+        "forbidden": [
+          "orchestration",
+          "delegation decisions",
+          "runtime execution control"
+        ],
+        "runtime_authority": "The source operating contract and host permissions govern runtime actions; this intake policy grants no runtime authority."
+      },
+      "install_target": {
+        "recommended": "repo_local",
+        "confidence": 0.88,
+        "confirmation_required_for_apply": true,
+        "rationale": "Source lives inside the current repository, so repo-local installation is the safer default.",
+        "supported": [
+          "global",
+          "repo_local",
+          "both"
+        ]
+      },
+      "emitted_surfaces": {
+        "codex": [
+          "codex_skill"
+        ],
+        "gemini": [
+          "gemini_skill"
+        ],
+        "claude": [
+          "claude_skill"
+        ],
+        "kiro": [
+          "kiro_skill"
+        ],
+        "grok": [
+          "grok_skill"
+        ]
+      },
+      "confidence": 1.0,
+      "review_status": "ready_for_orchestrator_review",
+      "overlap_candidates": [
+        "engos-audit-change-impact",
+        "engos-audit-code-health",
+        "engos-audit-engineering-progress",
+        "engos-audit-feature-status",
+        "engos-audit-opex-incident-review",
+        "engos-audit-pitch-review",
+        "engos-audit-weekly-intel"
+      ],
+      "relationship_suggestions": [],
+      "quality_status": "structural_ready",
+      "benchmark_profile": "default",
+      "preferred_use_cases": [
+        "AI-assisted capability selection",
+        "deterministic prompt uplift review"
+      ],
+      "artifact_conventions": [
+        "ssot/<slug>.md",
+        ".meta/capabilities/<slug>.json",
+        "reports/quality-reviews/<slug>/LATEST.md"
+      ],
+      "invocation_style": "assistant_first_but_scriptable",
+      "requires_human_confirmation": true,
+      "org_graph": {
+        "org_role": "analyst",
+        "reports_to_suggestions": [],
+        "delegates_to_suggestions": [],
+        "collaborates_with_suggestions": [
+          "review",
+          "engos"
+        ],
+        "authority_tier": "advisory",
+        "work_graph_impact": "Adds or updates a skill capability with route profile None."
+      },
+      "advisory_only": true
+    },
+    {
       "slug": "engos-audit-opex-incident-review",
       "display_name": "EngOS Audit \u2014 Operational Excellence Incident Review",
       "capability_type": "skill",
