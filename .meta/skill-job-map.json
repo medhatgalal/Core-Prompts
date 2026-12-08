@@ -833,7 +833,7 @@
                 "path": "ssot/engos-audit-harness.md",
                 "start_line": 13,
                 "end_line": 13,
-                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
               }
             },
             {
@@ -843,17 +843,17 @@
                 "path": "ssot/engos-audit-harness.md",
                 "start_line": 21,
                 "end_line": 21,
-                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
               }
             },
             {
-              "text": "1. Inventory what exists and what actually loads.\n   - `python3 resources/scanner.py <scope> --out <report-dir> [--target-model NAME] [--charter-dir DIR]`\n   - The scanner covers instruction, steering, skill, agent, and permission files for all six harnesses and, by default, agent loop code (`--no-code` to skip).\n   - Live `grok inspect --json` (Grok Build) is off unless you pass `--grok-inspect`. It does not run just because `grok` is on PATH, and it never passes `--trust`. `--grok-inspect-file FILE` reads a saved output and does not launch `grok`. When it runs, the scanner reconciles the reported rule files and token counts with its own list. H20 means a file exists but is not loaded, or is loaded but not on the surface list. H21 means reported tokens differ by more than 2x from the estimate. If the command is skipped or `grok` is not on PATH, the report says so and the scan continues. The JSON key names are not fully documented, so the parser is best-effort and marked UNVERIFIED.\n   - For other harnesses, ask what really loaded and diff it against the scanner's list: Claude Code `/context`, `/memory`, `/hooks`, `/permissions`; Codex `/hooks`; Kiro `/context show`, `/hooks`. OpenCode and Grok Bot have no documented loaded-list command; use the static view.\n   - If the harness ships its own audit, run it too and merge: Claude Code `/doctor prompt-audit [path]` for instruction files and `/claude-api harness-audit` for your own loop code only.\n2. Classify each scanner candidate. For each finding give file:line, the pattern, the assumption behind it, the model it was tuned for, confidence, and class:\n   - A: a guard the model now supplies itself (removal candidate, test alone).\n   - B: a per-model setting (re-set for the target model, or mark \"measure\").\n   - C: a measured value such as a cap, budget, or threshold (keep only with a recorded measurement).\n   - D: a fact or boundary the model cannot supply (KEEP; check it is enforced in a hook or deny rule).\n   - A finding you cannot tie to a catalog rule plus evidence in the repo is not a finding.\n   - Loop-code rules in `resources/rules.json` (catalog 0.2.0): L01 hard-coded turn, iteration, or retry caps; L02 forced plan-then-act; L03 manual context truncation; L04 model-name branching and pinned dated model ids; L05 old-model scaffolding in prompt strings (shouting, forced order, filler, scratchpad tags, assistant prefill); L06 per-turn reminders and budget countdowns; L07 boundary inventory (permission callbacks, allow/deny lists, sandbox, budget caps, hooks: KEEP); L08 a prompt-only \"never do X\" with no structural boundary in the file (ADD enforcement, keep the prose); L09 short timeouts and poll loops.\n   - Caps near cost, safety, or rate-limit words are reported as boundaries (class D, info). Caps with a measurement note are class C info. A file can opt out with `harness-audit: ignore` in its first 8 lines.\n3. Propose a stripped variant as a diff. Do not apply it. Build variant B in a scratch copy: one short instruction file with only hard rules and environment facts, plus a budget line. Emit `diff -u` per file. `--propose DIR` writes the mechanical ones. Mechanical edits (de-shout, drop pure filler) are labelled \"mechanical\". Everything else is \"behavioral\" and must be measured. Dedup edits (H07) go in a separate diff and name the one file that keeps the rule. When the files are shared by several agents (charters), propose one shared base plus short per-agent deltas, and prove with a keep-phrase check that every safety, no-send, quota, tagging, and role-boundary rule is still present in base plus delta. Rules a charter should have but lacks are listed as ADDED, with their source, for the owner to approve. Never slip them in.\n4. Optional A/B eval. This step is off by default. It spends tokens and needs the user's explicit OK. Never run it for a finding you could settle by reading.\n   - Freeze 10 or more real past tasks with checkable outcomes in a task file. The format is in the `resources/evalrun.py` header: `{version, name, model, fixture, tasks:[{id, prompt, timeout_s, max_turns, check, notes}]}`. Checks are contains, not_contains, regex, equals, file_exists, file_contains, all_of, any_of, and command. Add the failure each removed guard was written for, or the removal passes by default.\n   - Put variant A (current files) and variant B (proposed files) in two directories.\n   - `python3 resources/evalrun.py plan --tasks T.json --a A --b B --adapter ADAPTER [--runs 3] [--price-per-mtok X]` prints the invocation count and a token or dollar ESTIMATE and runs nothing. Show it to the user.\n   - Only after the user agrees: the same command with `run --yes [--max-invocations N --budget-usd X --out DIR]`. Use 3 runs per task per variant, interleaved, each in a fresh scratch copy. The agent gets read-only tools unless `--allow-write`. Measure pass rate, cost (UNKNOWN when the adapter did not report it), wall time with min and max, turns, and tokens.\n   - Adapters in `resources/evalrun.py`: `claude` and `grok` are on by default (documented command line and JSON output; smoke-test one task first). `codex`, `kiro`, and `opencode` are UNVERIFIED and off unless `--enable-unverified NAME`. `mock` is an offline test adapter.\n   - Read results as a smoke signal, not a significance test. A pass-rate drop on any task blocks adoption of that change. Change one behavioral finding at a time.\n5. Report, then stop. Order: summary (3-5 bullets), inventory table (tokens loaded every session), findings by class, keep-list, proposed diff paths, eval results if run, and what you did not check. Re-audit at the next model release and at the next harness change.",
+              "text": "1. Inventory what exists and what actually loads.\n   - `python3 resources/scanner.py <scope> --out <report-dir> [--target-model NAME] [--charter-dir DIR]`\n   - The scanner covers instruction, steering, skill, agent, and permission files for all six harnesses and, by default, agent loop code (`--no-code` to skip).\n   - Live `grok inspect --json` (Grok Build) is off unless you pass `--grok-inspect`. It does not run just because `grok` is on PATH, and it never passes `--trust`. `--grok-inspect-file FILE` reads a saved output and does not launch `grok`. When it runs, the scanner reconciles the reported rule files and token counts with its own list. H20 means a file exists but is not loaded, or is loaded but not on the surface list. H21 means reported tokens differ by more than 2x from the estimate. If the command is skipped or `grok` is not on PATH, the report says so and the scan continues. The JSON key names are not fully documented, so the parser is best-effort and marked UNVERIFIED.\n   - For other harnesses, ask what really loaded and diff it against the scanner's list: Claude Code `/context`, `/memory`, `/hooks`, `/permissions`; Codex `/hooks`; Kiro `/context show`, `/hooks`. OpenCode and Grok Bot have no documented loaded-list command; use the static view.\n   - If the harness ships its own audit, run it too and merge: Claude Code `/doctor prompt-audit [path]` for instruction files (by default CLAUDE.md, CLAUDE.local.md, AGENTS.md, rules, skills, commands, subagents and output styles under `.claude/` and `~/.claude/`; v2.1.283+) and `/claude-api harness-audit` for your own loop code only (v2.1.335+; its procedure is public in the anthropics/skills repo at `skills/claude-api/shared/harness-audit.md` since 2026-12-04, so read it instead of relying on a third-party summary).\n   - Config rules added in 0.3.0: H22 MCP server inventory and wildcard tool grants (names only, never values), H23 missing minimal-change line (an ADD candidate), H24 read-only stated in prose with no tool list, H25 Grok Build guard hooks that fail open, H26 prompt-audit patterns (delegation mandates, generic verification, settled-answer lines, invented limits), H27 category-wide ask-first rules (KEEP and sharpen), H28 removed or deprecated config keys (Codex, Kiro, OpenCode).\n2. Classify each scanner candidate. For each finding give file:line, the pattern, the assumption behind it, the model it was tuned for, confidence, and class:\n   - A: a guard the model now supplies itself (removal candidate, test alone).\n   - B: a per-model setting (re-set for the target model, or mark \"measure\").\n   - C: a measured value such as a cap, budget, or threshold (keep only with a recorded measurement).\n   - D: a fact or boundary the model cannot supply (KEEP; check it is enforced in a hook or deny rule).\n   - A finding you cannot tie to a catalog rule plus evidence in the repo is not a finding.\n   - Loop-code rules in `resources/rules.json` (catalog 0.3.0): L01 hard-coded turn, iteration, or retry caps; L02 forced plan-then-act; L03 manual context truncation; L04 model-name branching and pinned dated model ids; L05 old-model scaffolding in prompt strings (shouting, forced order, filler, scratchpad tags, assistant prefill); L06 per-turn reminders and budget countdowns; L07 boundary inventory (permission callbacks, allow/deny lists, sandbox, budget caps, hooks: KEEP); L08 a prompt-only \"never do X\" with no structural boundary in the file (ADD enforcement, keep the prose); L09 short timeouts and poll loops; L10 read-before-edit gates; L11 harness-owned todo/plan/think tools; L12 context resets and session rotation; L13 timestamps or ids built into the system prompt.\n   - Caps near cost, safety, or rate-limit words are reported as boundaries (class D, info). Caps with a measurement note are class C info. A file can opt out with `harness-audit: ignore` in its first 8 lines.\n3. Propose a stripped variant as a diff. Do not apply it. Build variant B in a scratch copy: one short instruction file with only hard rules and environment facts, plus a budget line. Emit `diff -u` per file. `--propose DIR` writes the mechanical ones. Mechanical edits (de-shout, drop pure filler) are labelled \"mechanical\". Everything else is \"behavioral\" and must be measured. Dedup edits (H07) go in a separate diff and name the one file that keeps the rule. When the files are shared by several agents (charters), propose one shared base plus short per-agent deltas, and prove with a keep-phrase check that every safety, no-send, quota, tagging, and role-boundary rule is still present in base plus delta. Rules a charter should have but lacks are listed as ADDED, with their source, for the owner to approve. Never slip them in.\n4. Optional A/B eval. This step is off by default. It spends tokens and needs the user's explicit OK. Never run it for a finding you could settle by reading.\n   - Freeze 10 or more real past tasks with checkable outcomes in a task file. The format is in the `resources/evalrun.py` header: `{version, name, model, fixture, tasks:[{id, prompt, timeout_s, max_turns, check, notes}]}`. Checks are contains, not_contains, regex, equals, file_exists, file_contains, all_of, any_of, and command. Add the failure each removed guard was written for, or the removal passes by default.\n   - Put variant A (current files) and variant B (proposed files) in two directories.\n   - `python3 resources/evalrun.py plan --tasks T.json --a A --b B --adapter ADAPTER [--runs 3] [--price-per-mtok X]` prints the invocation count and a token or dollar ESTIMATE and runs nothing. Show it to the user.\n   - Only after the user agrees: the same command with `run --yes [--max-invocations N --budget-usd X --out DIR]`. Use 3 runs per task per variant, interleaved, each in a fresh scratch copy. The agent gets read-only tools unless `--allow-write`. Measure pass rate, cost (UNKNOWN when the adapter did not report it), wall time with min and max, turns, and tokens.\n   - Adapters in `resources/evalrun.py`: `claude` and `grok` are on by default (documented command line and JSON output; smoke-test one task first). `codex`, `kiro`, and `opencode` are UNVERIFIED and off unless `--enable-unverified NAME`. `mock` is an offline test adapter.\n   - Read results as a smoke signal, not a significance test. A pass-rate drop on any task blocks adoption of that change. Change one behavioral finding at a time.\n   - ADDED candidates for unattended harnesses (Anthropic's harness-audit \"Worth adding\"): one tool the agent can call to report a broken task or environment, and the date or elapsed time where the task turns on it. List them as ADDED for the owner to approve, with the source; never slip them in.\n5. Report, then stop. Order: summary (3-5 bullets), inventory table (tokens loaded every session), findings by class, keep-list, proposed diff paths, eval results if run, and what you did not check. Re-audit at the next model release and at the next harness change.",
               "heading": "Workflow",
               "source": {
                 "path": "ssot/engos-audit-harness.md",
                 "start_line": 25,
-                "end_line": 47,
-                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                "end_line": 49,
+                "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
               }
             },
             {
@@ -861,9 +861,9 @@
               "heading": "Workflow",
               "source": {
                 "path": "ssot/engos-audit-harness.md",
-                "start_line": 49,
-                "end_line": 49,
-                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                "start_line": 51,
+                "end_line": 51,
+                "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
               }
             },
             {
@@ -871,9 +871,9 @@
               "heading": "Workflow",
               "source": {
                 "path": "ssot/engos-audit-harness.md",
-                "start_line": 56,
-                "end_line": 56,
-                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                "start_line": 58,
+                "end_line": 58,
+                "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
               }
             },
             {
@@ -881,9 +881,9 @@
               "heading": "Invocation Hints",
               "source": {
                 "path": "ssot/engos-audit-harness.md",
-                "start_line": 99,
-                "end_line": 103,
-                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                "start_line": 101,
+                "end_line": 105,
+                "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
               }
             }
           ]
@@ -900,9 +900,9 @@
               "heading": "Constraints",
               "source": {
                 "path": "ssot/engos-audit-harness.md",
-                "start_line": 87,
-                "end_line": 93,
-                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                "start_line": 89,
+                "end_line": 95,
+                "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
               }
             }
           ]
@@ -915,9 +915,9 @@
               "heading": "Constraints",
               "source": {
                 "path": "ssot/engos-audit-harness.md",
-                "start_line": 87,
-                "end_line": 93,
-                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                "start_line": 89,
+                "end_line": 95,
+                "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
               }
             },
             {
@@ -925,9 +925,9 @@
               "heading": "Invocation Hints",
               "source": {
                 "path": "ssot/engos-audit-harness.md",
-                "start_line": 105,
-                "end_line": 105,
-                "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                "start_line": 107,
+                "end_line": 107,
+                "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
               }
             }
           ]
@@ -940,8 +940,8 @@
         },
         "provenance": {
           "ssot_path": "ssot/engos-audit-harness.md",
-          "ssot_sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87",
-          "effective_sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87",
+          "ssot_sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c",
+          "effective_sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c",
           "resources": [],
           "extractor_version": "source-clauses.v1",
           "binding_scope": "SSOT and CapabilityResourceMap.v1 closure; other external references are not resolved",
@@ -954,7 +954,7 @@
                   "path": "ssot/engos-audit-harness.md",
                   "start_line": 17,
                   "end_line": 17,
-                  "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                  "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
                 }
               }
             ],
@@ -964,9 +964,9 @@
                 "heading": "Invocation Hints",
                 "source": {
                   "path": "ssot/engos-audit-harness.md",
-                  "start_line": 97,
-                  "end_line": 97,
-                  "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                  "start_line": 99,
+                  "end_line": 99,
+                  "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
                 }
               },
               {
@@ -974,9 +974,9 @@
                 "heading": "Invocation Hints",
                 "source": {
                   "path": "ssot/engos-audit-harness.md",
-                  "start_line": 99,
-                  "end_line": 103,
-                  "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                  "start_line": 101,
+                  "end_line": 105,
+                  "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
                 }
               },
               {
@@ -984,9 +984,9 @@
                 "heading": "Invocation Hints",
                 "source": {
                   "path": "ssot/engos-audit-harness.md",
-                  "start_line": 105,
-                  "end_line": 105,
-                  "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                  "start_line": 107,
+                  "end_line": 107,
+                  "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
                 }
               }
             ],
@@ -996,9 +996,9 @@
                 "heading": "Required Inputs",
                 "source": {
                   "path": "ssot/engos-audit-harness.md",
-                  "start_line": 71,
-                  "end_line": 75,
-                  "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                  "start_line": 73,
+                  "end_line": 77,
+                  "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
                 }
               }
             ],
@@ -1008,9 +1008,9 @@
                 "heading": "Required Output",
                 "source": {
                   "path": "ssot/engos-audit-harness.md",
-                  "start_line": 79,
-                  "end_line": 79,
-                  "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87"
+                  "start_line": 81,
+                  "end_line": 81,
+                  "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c"
                 }
               }
             ]
@@ -1025,7 +1025,7 @@
             "shape"
           ],
           "curated_binding": "preserved_not_independently_revalidated",
-          "mapping_sha256": "75731742c674184617f8015e736f13cb241b560f9c1a571f6e167b9e9d94d2fa"
+          "mapping_sha256": "74dc18311c9aac817a06032c27c26fd89255b393d991c5ae8d5d1ee0b83d2a68"
         },
         "unresolved_fields": [
           "task_phase_interpretation",
@@ -7723,7 +7723,7 @@
         "provenance": {
           "ssot_path": "ssot/engos-route-intent.md",
           "ssot_sha256": "d83b7f1351136b642de51e6494e5ce3373fdba0a26de1a24cbf8aec01398dc24",
-          "effective_sha256": "1a8f5fcf48bb8376fccdf438ebeb6f1705b30afaac145bec18793bcdfcea5d40",
+          "effective_sha256": "7ae3815a3dbb694d33a2cd6c30e01709e67949613b5c0747049a44de415f8325",
           "resources": [
             {
               "path": "sources/capability-resources/engos-route-intent/references/intake-method.md",
@@ -7735,7 +7735,7 @@
             },
             {
               "path": "sources/capability-resources/engos-route-intent/routing-relations.json",
-              "sha256": "a72063f4567802de18094c0bfcffc16d29d137e0f9fee2bf7342708d75946b7d"
+              "sha256": "8df86b5c8ac6f7786730e957c118d48ad5d553592d9d240ec10efac7d4649770"
             },
             {
               "path": "sources/capability-resources/engos-route-intent/scripts/inspect_catalog.py",
@@ -7820,7 +7820,7 @@
             "shape"
           ],
           "curated_binding": "preserved_not_independently_revalidated",
-          "mapping_sha256": "fb4871601faa66f166f4656300e4e8242a73193c4916088686336feaf7e4f44b"
+          "mapping_sha256": "a6f062590ab037d47d10c8039e0a115ee8288f2d9cd6ce1405eca6c92286cc18"
         },
         "unresolved_fields": [
           "task_phase_interpretation",
@@ -8429,7 +8429,7 @@
       "source_at_revision": {
         "status": "present",
         "path": "ssot/engos-audit-harness.md",
-        "sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87",
+        "sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c",
         "revision_binding": "content_hash; commit_or_candidate_binding_requires_run_report"
       },
       "generated_package_at_revision": {
@@ -9863,7 +9863,7 @@
   },
   "receipt": {
     "schema_version": "SkillJobMapReceipt.v1",
-    "skills_sha256": "3814e91010769c39ad936aad2e1cbceb85f45f7da3fcbb9da72946c932189e4d",
+    "skills_sha256": "6004aa89206ecdf4e7068467434a872263c24b74bf2f61d7bccc7542e52a5f41",
     "advisory_only": true,
     "behavioral_verified": false,
     "source_bindings": {
@@ -9893,9 +9893,9 @@
         "mapping_sha256": "d1e4c7576d966f74394cb5f760f897c13bdcd79ba5f58fa8c0352255b168410e"
       },
       "engos-audit-harness": {
-        "ssot_sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87",
-        "effective_sha256": "8316539086b28ff8deecb4822aaa86704b5cb1646100952872dfd23ae8bbbe87",
-        "mapping_sha256": "75731742c674184617f8015e736f13cb241b560f9c1a571f6e167b9e9d94d2fa"
+        "ssot_sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c",
+        "effective_sha256": "704de47380c9db3d19202aa3013357c2b17a5bb0911740a98273594559b2b60c",
+        "mapping_sha256": "74dc18311c9aac817a06032c27c26fd89255b393d991c5ae8d5d1ee0b83d2a68"
       },
       "engos-audit-opex-incident-review": {
         "ssot_sha256": "556b396ab2a40d1a1599adabbc66f5de0c2f0ed31a8d75f37a957f2e233580ec",
@@ -10079,8 +10079,8 @@
       },
       "engos-route-intent": {
         "ssot_sha256": "d83b7f1351136b642de51e6494e5ce3373fdba0a26de1a24cbf8aec01398dc24",
-        "effective_sha256": "1a8f5fcf48bb8376fccdf438ebeb6f1705b30afaac145bec18793bcdfcea5d40",
-        "mapping_sha256": "fb4871601faa66f166f4656300e4e8242a73193c4916088686336feaf7e4f44b"
+        "effective_sha256": "7ae3815a3dbb694d33a2cd6c30e01709e67949613b5c0747049a44de415f8325",
+        "mapping_sha256": "a6f062590ab037d47d10c8039e0a115ee8288f2d9cd6ce1405eca6c92286cc18"
       },
       "engos-triage-my-inbox-chat-pulse": {
         "ssot_sha256": "0906d36f4878b6713871ab6ffb5524eaf71443d8556acc213f542051388eebd3",

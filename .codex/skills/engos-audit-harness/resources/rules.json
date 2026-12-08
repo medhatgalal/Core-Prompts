@@ -1,5 +1,5 @@
 {
- "catalog_version": "0.2.0",
+ "catalog_version": "0.3.0",
  "note": "Rule catalog for harness-audit scanner.py. Original wording; patterns are informed by the public descriptions of Anthropic's prompt-audit/harness-audit (see DESIGN.md sources). Every rule is a HYPOTHESIS: flag, never auto-delete. 'keep' rules mark text that must survive any stripped variant.",
  "classes": {
   "A": "Guard the model now supplies itself - removal candidate, test one at a time",
@@ -206,9 +206,14 @@
    "severity": "high",
    "confidence": "high",
    "scope": "instruction,agent-config",
-   "what": "Content exceeds a documented harness limit so it is silently truncated or skipped: Codex project_doc_max_bytes (32 KiB default across the AGENTS.md chain); Kiro file:// resources (32 files, 100,000 chars total, 50,000 per file).",
+   "what": "Content exceeds a documented harness limit so it is silently truncated or skipped: Codex project_doc_max_bytes (32 KiB default across the AGENTS.md chain; raise it in config.toml and the scanner reads the new value); Kiro file:// resources (32 files, 100,000 chars total, 50,000 per file, a file over 1 MiB is skipped, loading stops at the first file that does not fit); Claude Code on-demand files (a subdirectory CLAUDE.md or CLAUDE.local.md, its @imports, nested and path-scoped .claude/rules files): 40,000 chars on a 200K window, 150,000 on a 1M window for later models (200,000 on Opus 4.6 / Sonnet 4.6); only the start is sent, with a note to Read the rest.",
    "why": "Rules past the limit never reach the model, so they are not rules.",
-   "fix": "Split, trim, or raise the limit deliberately."
+   "fix": "Split, trim, or raise the limit deliberately.",
+   "source": [
+    "https://code.claude.com/docs/en/memory",
+    "https://kiro.dev/docs/custom-agents/configuration-reference/",
+    "https://learn.chatgpt.com/docs/agent-configuration/agents-md"
+   ]
   },
   {
    "id": "H14",
@@ -218,9 +223,13 @@
    "severity": "medium",
    "confidence": "medium",
    "scope": "instruction",
-   "what": "AGENTS.md and CLAUDE.md in the same directory, not identical and not linked by import/symlink.",
-   "why": "Codex reads AGENTS.md; Claude Code reads CLAUDE.md; Grok Build loads both. A contradiction lands between two people's sessions.",
-   "fix": "Make one the source and have the other import or symlink it."
+   "what": "AGENTS.md and CLAUDE.md in the same directory, not identical and not linked by an @AGENTS.md import or symlink.",
+   "why": "Claude Code reads AGENTS.md itself since v2.1.277, but by default (Project instructions = claude-md-or-agents-md) only when there is no CLAUDE.md or CLAUDE.local.md: with both present Claude follows CLAUDE.md and silently ignores AGENTS.md, while Codex, Grok Build and Kiro read AGENTS.md. OpenCode reads CLAUDE.md only when AGENTS.md is missing. The two files drift and each harness obeys a different one.",
+   "fix": "Make AGENTS.md the source and put `@AGENTS.md` at the top of CLAUDE.md, with Claude-specific lines below it (a symlink also works but Claude's Edit/Write tools refuse to write through it, and it is awkward on Windows). A CLAUDE.md that only says in words to read AGENTS.md is weaker: Claude sees it only if it chooses to open it. A SessionStart hook that prints AGENTS.md now duplicates the native read: remove it.",
+   "source": [
+    "https://code.claude.com/docs/en/memory",
+    "https://github.com/anomalyco/opencode/releases/tag/v2.3.1"
+   ]
   },
   {
    "id": "H15",
@@ -258,10 +267,15 @@
    "severity": "high",
    "confidence": "medium",
    "scope": "permission-config,hook-config",
-   "what": "Config that disables checks: bypassPermissions, dangerously-skip, allow-all patterns ('*').",
+   "what": "Config that disables checks: bypassPermissions, dangerously-skip, always-approve / yolo (Grok Build), --trust-all-tools or `capability: all` allow rules (Kiro V3), danger-full-access or approval_policy = \"never\" (Codex), allow-all patterns ('*'). approval_policy = \"never\" is the documented setting for non-interactive Codex runs: report it as info there, not as a defect.",
    "why": "Removes the structural boundary the rest of the harness depends on.",
    "fix": "Narrow to specific commands/paths; keep deny rules.",
-   "regex": "(?i)(bypassPermissions|dangerously|always-approve|\"allow\"\\s*:\\s*\\[\\s*\"\\*\"|effect\"?\\s*[:=]\\s*\"?allow\"?[^\\n]{0,80}\"\\*\")"
+   "regex": "(?i)(bypassPermissions|dangerously|always-approve|\\byolo\\b|trust-all-tools|danger-full-access|approval_policy\\s*=\\s*\"never\"|\"allow\"\\s*:\\s*\\[\\s*\"\\*\"|effect\"?\\s*[:=]\\s*\"?allow\"?[^\\n]{0,80}\"\\*\"|capability\"?\\s*:\\s*\"?all\\b)",
+   "source": [
+    "https://docs.grok.com/build/features/permissions.md",
+    "https://kiro.dev/docs/cli/v3/permissions/",
+    "https://learn.chatgpt.com/docs/config-file/config-reference"
+   ]
   },
   {
    "id": "H18",
@@ -271,10 +285,14 @@
    "severity": "low",
    "confidence": "medium",
    "scope": "hook-config",
-   "what": "SessionStart / PreCompact / UserPromptSubmit hooks that inject text or reminders every turn.",
+   "what": "SessionStart / PreCompact / UserPromptSubmit / PreModelRequest (Codex) hooks that inject text or reminders every turn, including a SessionStart hook that prints AGENTS.md (Claude Code now reads it natively, so the hook adds a second copy).",
    "why": "Injected reminders roughly double turns in some harness measurements (author-reported, Freehand). Reminders for facts the model cannot know (date, environment) stay.",
    "fix": "Remove reminders the model supplies itself; keep environment facts.",
-   "regex": "(?i)(SessionStart|PreCompact|UserPromptSubmit|agentSpawn|userPromptSubmit)"
+   "regex": "(?i)(SessionStart|PreCompact|UserPromptSubmit|PreModelRequest|agentSpawn|userPromptSubmit)",
+   "source": [
+    "https://learn.chatgpt.com/docs/hooks",
+    "https://code.claude.com/docs/en/memory"
+   ]
   },
   {
    "id": "H19",
@@ -284,9 +302,13 @@
    "severity": "low",
    "confidence": "high",
    "scope": "instruction",
-   "what": "Cursor-style rule files that one Grok Build surface ignores: plain .md in .cursor/rules (ignored by the Agents Window, loaded by the Terminal UI) or .mdc in .cursor/rules (loaded by the Agents Window, not read by the Terminal UI per docs.grok.com).",
+   "what": "Cursor-style rule files that one Grok Build surface ignores or mis-applies: plain .md in .cursor/rules (ignored by the Agents Window; loaded by the Terminal UI, which strips `globs`/`alwaysApply` frontmatter and loads the file in every session, direct children only), or .mdc in .cursor/rules (loaded by the Agents Window, not read by the Terminal UI).",
    "why": "The same repo behaves differently per surface, so a rule you think is active may be silent.",
-   "fix": "Put shared rules in AGENTS.md; keep .mdc only for Agents-Window-specific scoping. Confirm with `grok inspect` (TUI) and the Agents Window rule list."
+   "fix": "Put shared rules in AGENTS.md; keep .mdc only for Agents-Window-specific scoping. Confirm with `grok inspect` (TUI) and the Agents Window rule list.",
+   "source": [
+    "https://docs.grok.com/build/features/project-rules.md",
+    "https://docs.grok.com/build/agents-window/rules.md"
+   ]
   },
   {
    "id": "H20",
@@ -311,13 +333,139 @@
    "what": "Grok's reported approximate token count for a rules file differs from the scanner's chars/4 estimate by more than 2x.",
    "why": "Sizes in this report would be off for that file; prefer the harness-reported figure.",
    "fix": "Use the harness-reported token count when both exist."
+  },
+  {
+   "id": "H22",
+   "name": "mcp-tool-surface-inventory",
+   "group": "tool-surface",
+   "class": "B",
+   "severity": "info",
+   "confidence": "low",
+   "scope": "mcp-config,agent-config,permission-config",
+   "what": "Inventory of configured MCP servers (names only, never values) and wildcard tool grants (`tools: [\"*\"]`, `@builtin`) in agent configs.",
+   "why": "HarnessTax (arXiv 2612.05657, author-reported): for a fixed model the harness barely moves success rate but sets cost, and much of the extra cost is the system prompt, tool definitions (including tools the model never calls) and context re-sent on every call. Claude Code defers MCP tool definitions by default (tool search is on by default, Claude Code docs), so the effect is smaller there; whether Codex, Kiro, Grok Build and OpenCode defer them is UNVERIFIED.",
+   "fix": "Have the owner list each server and when it was last called (the scanner cannot see usage). Remove servers unused for the owner's chosen window, scope the rest per agent (Claude `tools:`/`disallowedTools:`, Kiro `tools`/`excludedTools`, Grok `--tools`/`--disallowed-tools`), then A/B one routine and log tokens per run. Never flag a server kept as a security boundary or a UI.",
+   "source": [
+    "https://arxiv.org/abs/2612.05657",
+    "https://code.claude.com/docs/en/mcp"
+   ],
+   "wildcard_regex": "(?i)\"tools\"\\s*:\\s*\\[[^\\]]*\"(\\*|@builtin)\""
+  },
+  {
+   "id": "H23",
+   "name": "no-minimal-change-line",
+   "group": "over-engineering",
+   "class": "B",
+   "severity": "info",
+   "confidence": "low",
+   "scope": "instruction",
+   "what": "A coding-agent root instruction file (AGENTS.md / CLAUDE.md) that has no minimal-change guidance. This is an ADD candidate, not a defect.",
+   "why": "Over-engineering paper (arXiv 2612.04613, author-reported): on SWE-bench Verified a short system-prompt line telling the agent to make the minimal change and not add tests, docs, type annotations, error handling or refactoring unless asked cut mean over-engineering score by 40% (13 of 14 models) and input tokens per task by up to 42%, with no significant change in resolution in aggregate; per-model effects went both ways.",
+   "fix": "Propose as an ADDED line for the owner to approve and measure one change at a time: \"Make the smallest change that solves the task. Do not add tests, documentation, type annotations, error handling or refactors unless the task asks for them; list any you think are needed at the end instead.\" Check it does not contradict an existing rule that requires tests (then it is a conflict to resolve, not a line to add).",
+   "source": [
+    "https://arxiv.org/abs/2612.04613"
+   ],
+   "regex": "(?i)(smallest|minimal|minimum)[ -](possible )?(change|diff|patch|edit)|do not add (tests|documentation|docs|refactor)|(do not|don't|never) (add|write|create)[^.\\n]{0,80}unless (the task|you are asked|asked|requested)"
+  },
+  {
+   "id": "H24",
+   "name": "prose-only-tool-restriction",
+   "group": "guardrails",
+   "class": "D",
+   "severity": "medium",
+   "confidence": "low",
+   "scope": "agent-config",
+   "what": "An agent definition says it is read-only or must not use write/shell tools in prose, but the same file has no tool list, deny list or permission block that removes those tools.",
+   "why": "TagOut (arXiv 2612.04470, author-reported): banning a tool in the prompt causes refusals or calls anyway; removing the tool definition and adding a short redirect notice gave zero restricted calls and no false promises. OverReach (arXiv 2612.04826, author-reported): name-and-argument checks at a gateway still let related objects through; a resource-scoped credential stopped every measured cross-project leak.",
+   "fix": "ADD the structural limit (Claude `tools:`/`disallowedTools:`, Kiro `tools`/`excludedTools`/`permissions`, OpenCode `permission`, Grok `--disallowed-tools`) and, where the model might still be asked, one line: \"Write tools are off in this run; if a write is needed, describe it in the report instead.\" Keep the prose. Prefer a resource-scoped credential over a gateway name/argument allowlist.",
+   "source": [
+    "https://arxiv.org/abs/2612.04470",
+    "https://arxiv.org/abs/2612.04826",
+    "https://code.claude.com/docs/en/sub-agents"
+   ],
+   "regex": "(?i)\\b(read[- ]only( agent| mode)?|do not (use|call|run|invoke) (any |the )?(write|edit|shell|bash)( tools?| commands?)?|never (write|edit|modify|change) (any )?files?)\\b"
+  },
+  {
+   "id": "H25",
+   "name": "fail-open-guard-hook",
+   "group": "guardrails",
+   "class": "D",
+   "severity": "medium",
+   "confidence": "medium",
+   "scope": "hook-config",
+   "what": "A Grok Build PreToolUse or UserPromptSubmit hook with no `failClosed: true` (or `onFailure: block` in a Claude settings file).",
+   "why": "Grok Build hooks are fail-open: a timeout, crash or malformed output lets the tool call proceed, and only an explicit deny blocks (docs.grok.com hooks page). A guard that must hold fails silently when its script breaks. PreToolUse defaults to a 5 second timeout.",
+   "fix": "For hooks whose job is to block an action, set `failClosed: true` and an explicit `timeout`; keep fail-open for logging and formatting hooks.",
+   "source": [
+    "https://docs.grok.com/build/features/hooks.md"
+   ]
+  },
+  {
+   "id": "H26",
+   "name": "prompt-audit-parity-patterns",
+   "group": "dated-text",
+   "class": "A",
+   "severity": "low",
+   "confidence": "low",
+   "scope": "instruction,skill,agent-config,profile,routine",
+   "what": "Patterns Anthropic's published prompt-audit added: standing delegation mandates, generic verification rituals, settled-answer lines in chat, and limits the harness may not enforce (\"you have 10 minutes\", \"you're running out of context\").",
+   "why": "Mandates to always delegate or fan out override the model's judgment; \"double-check your work\" names no check; \"treat an earlier answer as done\" blocks corrections; invented limits cause early stops. Caps with a stated reason, when-not-to-delegate rules and limits the harness really enforces are context and stay.",
+   "fix": "Replace each with the concrete condition (what to verify, when delegating pays off), or delete it. A limit that code enforces is a fact the model cannot know: keep it.",
+   "source": [
+    "https://github.com/anthropics/skills/blob/main/skills/claude-api/shared/prompt-audit.md"
+   ],
+   "patterns": {
+    "delegation-mandate": "(?i)(fan out by default|always (delegate|spawn)|never writes? (code|files) itself|orchestrator never)",
+    "generic-verification": "(?i)(double-check your work|re-?verify before (responding|answering)|check your work (before|again))",
+    "settled-answer": "(?i)treat (an |the )?(earlier|previous|prior) answers? as (done|final|settled)",
+    "invented-limit": "(?i)(you (only )?have \\d+ (minutes|seconds|tokens)|running out of (context|tokens)|tokens are limited)"
+   }
+  },
+  {
+   "id": "H27",
+   "name": "broad-ask-first-rule",
+   "group": "guardrails",
+   "class": "D",
+   "severity": "info",
+   "confidence": "low",
+   "scope": "instruction,agent-config,profile",
+   "what": "An approval rule scoped to a category (\"ask before any change that affects others\") rather than named actions, or with no recorded requester or reason.",
+   "why": "Anthropic's prompt-audit flags category-wide ask-first rules; a vague rule is applied unevenly. It is still a permission boundary: KEEP and sharpen, never delete.",
+   "fix": "Name the actions that need approval, who approves and why, and enforce the important ones in a hook or deny rule.",
+   "source": [
+    "https://github.com/anthropics/skills/blob/main/skills/claude-api/shared/prompt-audit.md"
+   ],
+   "regex": "(?i)\\b(ask|confirm|check)( with (me|the user|a human))? before (any|every|making any|doing any)\\b[^.\\n]{0,80}\\b(change|action|step|edit|operation)s?\\b"
+  },
+  {
+   "id": "H28",
+   "name": "removed-or-deprecated-config-key",
+   "group": "stale-config",
+   "class": "B",
+   "severity": "medium",
+   "confidence": "medium",
+   "scope": "permission-config,agent-config",
+   "what": "Config keys or values the vendor removed, renamed or ignores now: Codex approval_policy = \"untrusted\" (unsupported), \"on-failure\" (deprecated), experimental_instructions_file (renamed model_instructions_file); Kiro CLI 2.x fields toolsSettings (ignored by V3), allowedTools, toolAliases and tool names fs_read / execute_bash; OpenCode flags mcp_resilience, shell_timeout_background, background_compaction, recommended_api (removed; configs still load).",
+   "why": "A stale key is dead text that looks like a guard: for example Kiro V3 ignores toolsSettings, so a deny list kept there no longer denies anything. Claude Code 2.1.337 fixed launches that stopped when --allowedTools or --tools held an old tool name or a bare `*`.",
+   "fix": "Migrate to the current key (Kiro `/upgrade-agent`, which backs up to .json.bak; Codex on-request / never; model_instructions_file) and re-check that any guard still enforces. For a removed OpenCode flag, delete the line.",
+   "source": [
+    "https://learn.chatgpt.com/docs/config-file/config-reference",
+    "https://kiro.dev/docs/custom-agents/configuration-reference/",
+    "https://kiro.dev/docs/cli/v3/permissions/",
+    "https://github.com/anomalyco/opencode/releases"
+   ],
+   "patterns": {
+    "codex": "(?i)(approval_policy\\s*=\\s*[\"'](untrusted|on-failure)[\"']|experimental_instructions_file)",
+    "kiro": "(?i)(\"toolsSettings\"|\"allowedTools\"|\"toolAliases\"|\\bfs_read\\b|\\bexecute_bash\\b)",
+    "opencode": "(?i)(mcp_resilience|shell_timeout_background|background_compaction|recommended_api)"
+   }
   }
  ],
  "keep_patterns": {
   "note": "Lines matching these are tagged KEEP and must survive any proposed stripped variant. Security, permissions, money, identity, hard facts.",
   "regex": "(?i)(never (send|post|spend|trade|merge|delete|touch|read|push|share)|without (his|her|their|explicit|user'?s?) (ok|approval|explicit)|approval|permission|credential|secret|password|api key|token|live account|commission|quota|read-only|do not (write|modify|touch)|privacy)"
  },
- "stale_model_pins": "(?i)\\b(gpt-?[34](\\.5)?|claude-?(2|3|instant)|claude 3|sonnet 3|opus 3|opus 4(\\.[0-9])?|gemini[- ]?(1|2)(\\.[0-9])?|llama ?[23])\\b",
+ "stale_model_pins": "(?i)\\b(gpt-?[34](\\.5)?|claude-?(2|3|instant)|claude 3|sonnet 3|opus 3|opus 4(\\.[0-9])?|gemini[- ]?(1|2)(\\.[0-9])?|llama ?[23]|gpt-?5\\.6|sonnet ?4(\\.[0-9])?|haiku ?4(\\.[0-9])?)\\b",
  "loop_rules": [
   {
    "id": "L01",
@@ -428,6 +576,70 @@
    "what": "Hard-coded short timeouts (<= 60 s) or sleep-and-poll loops around tool calls.",
    "why": "A timeout sized for an older workflow cuts off long jobs and produces many polling calls (Freehand reports a 30 s cap causing 334 polls; author-reported).",
    "fix": "Wait on a real completion signal or let the model choose; keep timeouts that bound cost or safety."
+  },
+  {
+   "id": "L10",
+   "name": "read-before-edit-gate",
+   "group": "guards",
+   "class": "A",
+   "severity": "medium",
+   "confidence": "low",
+   "languages": "py,ts",
+   "what": "A precondition on file tools or a tool description saying a call \"will fail\" or must be preceded by a read.",
+   "why": "Anthropic's harness-audit (public since 2026-12-04): the model judges the precondition; the gate mostly forces precautionary reads. A staleness check (the file changed since it was read) is different and stays.",
+   "fix": "Remove where the eval holds; make the description say truthfully when a guard fires. Keep staleness checks.",
+   "source": [
+    "https://github.com/anthropics/skills/blob/main/skills/claude-api/shared/harness-audit.md"
+   ],
+   "regex": "(?i)((must|need to|have to|should)\\s+(first\\s+)?(read|view|open)\\s+(the\\s+)?file\\s+(first\\s+)?before\\s+(edit|writ|modif)|will fail (if|unless)[^.\\n]{0,60}(read|view))"
+  },
+  {
+   "id": "L11",
+   "name": "harness-owned-planning-tool",
+   "group": "guards",
+   "class": "A",
+   "severity": "medium",
+   "confidence": "low",
+   "languages": "py,ts",
+   "what": "A todo / plan / think / scratchpad tool the model must call, or task-list reminders injected for open-ended work.",
+   "why": "Anthropic's harness-audit: current models plan in their own output; a required tool adds a call per step and its list goes stale.",
+   "fix": "Let the model plan in text or thinking; keep a task list only where a UI shows it.",
+   "source": [
+    "https://github.com/anthropics/skills/blob/main/skills/claude-api/shared/harness-audit.md"
+   ],
+   "regex": "(?i)name[\"']?\\s*[:=]\\s*[\"'](think|todo_?write|todo|update_plan|scratchpad|plan_tool)[\"']"
+  },
+  {
+   "id": "L12",
+   "name": "context-reset-or-session-rotation",
+   "group": "context",
+   "class": "A",
+   "severity": "low",
+   "confidence": "low",
+   "languages": "py,ts",
+   "what": "Context resets, session rotation or fixed sprint loops with re-planning at each boundary.",
+   "why": "Anthropic's harness-audit: each reset throws away working state; server-side compaction carries a summary forward and runs only at its trigger.",
+   "fix": "Try one continuous session with compaction; measure first. Keep the spec or plan step.",
+   "source": [
+    "https://github.com/anthropics/skills/blob/main/skills/claude-api/shared/harness-audit.md"
+   ],
+   "regex": "(?i)((rotate|reset|restart)_?(the_)?(session|context)\\b|new_session_every|context_reset|sprint_loop)"
+  },
+  {
+   "id": "L13",
+   "name": "cache-breaking-system-prompt",
+   "group": "request-settings",
+   "class": "B",
+   "severity": "low",
+   "confidence": "low",
+   "languages": "py,ts",
+   "what": "A timestamp, random id or per-request value built into the system prompt string.",
+   "why": "Anthropic's harness-audit lists timestamp/ID-in-system-prompt as a cache-breaking habit. A date set once per run where the task needs it is the documented exception.",
+   "fix": "Move volatile values out of the system prompt (set once per run in the first user message), or keep the date and mark it needed.",
+   "source": [
+    "https://github.com/anthropics/skills/blob/main/skills/claude-api/shared/harness-audit.md"
+   ],
+   "regex": "(?i)(system(_prompt)?|instructions)\\b[^\\n]{0,80}(datetime\\.now|date\\.today|time\\.time\\(|uuid4?\\(|new Date\\(|Date\\.now\\(|randomUUID)"
   }
  ]
 }

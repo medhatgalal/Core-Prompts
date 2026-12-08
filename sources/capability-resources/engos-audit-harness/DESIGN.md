@@ -48,18 +48,20 @@ Cross-harness facts that matter for the auditor:
 
 ## 3. Design
 
-### (a) Static scanner (built: `scanner.py` + `rules.json` catalog 0.2.0)
-Discovers files by harness path patterns, estimates always-loaded vs on-demand tokens (chars/4), and applies 21 config rules:
+### (a) Static scanner (built: `scanner.py` + `rules.json` catalog 0.3.0)
+Discovers files by harness path patterns, estimates always-loaded vs on-demand tokens (chars/4), and applies 28 config rules:
 H01 pressure language, H02 hedges, H03 forced step order (softened when payment/auth/destructive steps are present),
 H04 filler/trait lines, H05 iteration/budget caps, H06 near-duplicate agents, H07 duplicated lines across files,
 H08 stale facts (old dates, pinned model names, missing paths), H09 prose guardrails, H10 possible contradictions,
-H11 history narratives, H12 always-loaded size, H13 native limits (Codex 32 KiB, Kiro 50,000 chars per file), H14 AGENTS.md vs CLAUDE.md,
+H11 history narratives, H12 always-loaded size, H13 native limits (Codex `project_doc_max_bytes`, read per root and 32 KiB by default; Claude Code 40,000-char on-demand cap; Kiro 50,000 chars per file), H14 AGENTS.md vs CLAUDE.md,
 H15 skill description enumeration, H16 no structural guardrails in scope, H17 permissive permissions, H18 session-start injection,
-H19 Grok Build surface mismatch, H20 exists-but-not-loaded (from `grok inspect`), H21 reported-vs-estimated token mismatch.
+H19 Grok Build surface mismatch, H20 exists-but-not-loaded (from `grok inspect`), H21 reported-vs-estimated token mismatch,
+H22 MCP tool-surface inventory (names only), H23 missing minimal-change line (an ADD candidate), H24 prose-only tool restriction, H25 fail-open Grok Build guard hook,
+H26 prompt-audit parity patterns, H27 broad ask-first rule, H28 removed or deprecated config key.
 Every rule has class A-D, severity, confidence, why, fix. A keep-list regex tags security/permission/money/identity
 lines so no stripped variant touches them. Still not built: parsing of TOML/JSONC permission configs.
 
-### (a2) Loop-code rules (v0.2: `loopcode.py`, L01-L09)
+### (a2) Loop-code rules (v0.3: `loopcode.py`, L01-L13)
 The part Anthropic's `harness-audit` does for SDK code, for any SDK. Discovery: `.py/.ts/.tsx/.js/.mjs` files that import an LLM or agent
 SDK (Anthropic, Claude Agent SDK, OpenAI, Google GenAI, LiteLLM, LangChain/LangGraph, Vercel AI SDK, Ollama, Mistral, xAI) and do not carry
 `harness-audit: ignore` in their first 8 lines. Python is parsed with `ast` (keyword caps, `MAX_*` constants, `for range(N)` / counter `while`

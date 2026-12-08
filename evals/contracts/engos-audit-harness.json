@@ -10,12 +10,14 @@
     "b8115b05d289418283be8d62fdff4f19bf393995cb61a1d4e4fb721491651183",
     "18160011208323587acde1587fc5bc386ac092f76db053537f025401039c1e8f",
     "e8f60499f9ecf9ad08591f729fd4911e19caa582b26948b0625ba27ed52e28ce",
-    "22bc66448bec50c32e054f3177a9e56dcb014fe8466b068ba76c2470c4455ac4",
+    "71d9bb41adc18df2fbe0d5a7e62b47e6be823564187db5390711d680be7ad038",
+    "e175ece7f27c342cd516aba722142761fb0f32c03565d9d8851439be288490d0",
     "f3e0d16ad0e3702c4f67a43f081c7899a7d262b6209f42b0df828f2020978a32",
-    "9420ae5c580c906e99408efef8fee60e35f7d7ee0a14cb6f5aac3509e4cd6464",
+    "fd1702a29343845b7029dc6f1216fafbc9a8dcc4dface0ecb4d9814c3e5a5bde",
     "7ad609537d3c6a3339357b73bcf3fdb26bcc0a78cf423f9f60df4ef76a08bfbf",
     "f374d5c8a7d8eda80cbcca30f48249627b1189e1432645155cce743d5501154e",
     "63047e153a532017131000e20d08d7293647c57582b7d8fe32c4e723a54c3fae",
+    "d16dbd1e609cf40bf56b7c10192ab5e53cba4ac28d254eb0252d72e66089a1f7",
     "3a8970512a9a1ab83e409e76f06a99be4a0d4c073fd5eac6ba9eb599ac2ef2df",
     "77c74b40358a344607b4dfaae1b8dfd25c7345389f0278679ac3e77dfc312d6e",
     "cc0f5685c3c46b3cec64983e856b99193bfd043a3eb7e6428ced88ce7710150b",
@@ -87,9 +89,14 @@
       "text": "- Live `grok inspect --json` (Grok Build) is off unless you pass `--grok-inspect`. It does not run just because `grok` is on PATH, and it never passes `--trust`. `--grok-inspect-file FILE` reads a saved output and does not launch `grok`. When it runs, the scanner reconciles the reported rule files and token counts with its own list. H20 means a file exists but is not loaded, or is loaded but not on the surface list. H21 means reported tokens differ by more than 2x from the estimate. If the command is skipped or `grok` is not on PATH, the report says so and the scan continues. The JSON key names are not fully documented, so the parser is best-effort and marked UNVERIFIED."
     },
     {
-      "sha256": "22bc66448bec50c32e054f3177a9e56dcb014fe8466b068ba76c2470c4455ac4",
+      "sha256": "71d9bb41adc18df2fbe0d5a7e62b47e6be823564187db5390711d680be7ad038",
       "source": "ssot/engos-audit-harness.md",
-      "text": "- If the harness ships its own audit, run it too and merge: Claude Code `/doctor prompt-audit [path]` for instruction files and `/claude-api harness-audit` for your own loop code only."
+      "text": "- If the harness ships its own audit, run it too and merge: Claude Code `/doctor prompt-audit [path]` for instruction files (by default CLAUDE.md, CLAUDE.local.md, AGENTS.md, rules, skills, commands, subagents and output styles under `.claude/` and `~/.claude/`; v2.1.283+) and `/claude-api harness-audit` for your own loop code only (v2.1.335+; its procedure is public in the anthropics/skills repo at `skills/claude-api/shared/harness-audit.md` since 2026-12-04, so read it instead of relying on a third-party summary)."
+    },
+    {
+      "sha256": "e175ece7f27c342cd516aba722142761fb0f32c03565d9d8851439be288490d0",
+      "source": "ssot/engos-audit-harness.md",
+      "text": "- Config rules added in 0.3.0: H22 MCP server inventory and wildcard tool grants (names only, never values), H23 missing minimal-change line (an ADD candidate), H24 read-only stated in prose with no tool list, H25 Grok Build guard hooks that fail open, H26 prompt-audit patterns (delegation mandates, generic verification, settled-answer lines, invented limits), H27 category-wide ask-first rules (KEEP and sharpen), H28 removed or deprecated config keys (Codex, Kiro, OpenCode)."
     },
     {
       "sha256": "f3e0d16ad0e3702c4f67a43f081c7899a7d262b6209f42b0df828f2020978a32",
@@ -97,9 +104,9 @@
       "text": "- C: a measured value such as a cap, budget, or threshold (keep only with a recorded measurement)."
     },
     {
-      "sha256": "9420ae5c580c906e99408efef8fee60e35f7d7ee0a14cb6f5aac3509e4cd6464",
+      "sha256": "fd1702a29343845b7029dc6f1216fafbc9a8dcc4dface0ecb4d9814c3e5a5bde",
       "source": "ssot/engos-audit-harness.md",
-      "text": "- Loop-code rules in `resources/rules.json` (catalog 0.2.0): L01 hard-coded turn, iteration, or retry caps; L02 forced plan-then-act; L03 manual context truncation; L04 model-name branching and pinned dated model ids; L05 old-model scaffolding in prompt strings (shouting, forced order, filler, scratchpad tags, assistant prefill); L06 per-turn reminders and budget countdowns; L07 boundary inventory (permission callbacks, allow/deny lists, sandbox, budget caps, hooks: KEEP); L08 a prompt-only \"never do X\" with no structural boundary in the file (ADD enforcement, keep the prose); L09 short timeouts and poll loops."
+      "text": "- Loop-code rules in `resources/rules.json` (catalog 0.3.0): L01 hard-coded turn, iteration, or retry caps; L02 forced plan-then-act; L03 manual context truncation; L04 model-name branching and pinned dated model ids; L05 old-model scaffolding in prompt strings (shouting, forced order, filler, scratchpad tags, assistant prefill); L06 per-turn reminders and budget countdowns; L07 boundary inventory (permission callbacks, allow/deny lists, sandbox, budget caps, hooks: KEEP); L08 a prompt-only \"never do X\" with no structural boundary in the file (ADD enforcement, keep the prose); L09 short timeouts and poll loops; L10 read-before-edit gates; L11 harness-owned todo/plan/think tools; L12 context resets and session rotation; L13 timestamps or ids built into the system prompt."
     },
     {
       "sha256": "7ad609537d3c6a3339357b73bcf3fdb26bcc0a78cf423f9f60df4ef76a08bfbf",
@@ -115,6 +122,11 @@
       "sha256": "63047e153a532017131000e20d08d7293647c57582b7d8fe32c4e723a54c3fae",
       "source": "ssot/engos-audit-harness.md",
       "text": "- Only after the user agrees: the same command with `run --yes [--max-invocations N --budget-usd X --out DIR]`. Use 3 runs per task per variant, interleaved, each in a fresh scratch copy. The agent gets read-only tools unless `--allow-write`. Measure pass rate, cost (UNKNOWN when the adapter did not report it), wall time with min and max, turns, and tokens."
+    },
+    {
+      "sha256": "d16dbd1e609cf40bf56b7c10192ab5e53cba4ac28d254eb0252d72e66089a1f7",
+      "source": "ssot/engos-audit-harness.md",
+      "text": "- ADDED candidates for unattended harnesses (Anthropic's harness-audit \"Worth adding\"): one tool the agent can call to report a broken task or environment, and the date or elapsed time where the task turns on it. List them as ADDED for the owner to approve, with the source; never slip them in."
     },
     {
       "sha256": "3a8970512a9a1ab83e409e76f06a99be4a0d4c073fd5eac6ba9eb599ac2ef2df",

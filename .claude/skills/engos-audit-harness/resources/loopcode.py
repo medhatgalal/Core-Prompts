@@ -253,6 +253,13 @@ def scan_code_file(f, text, R):
     m = [(i + 1, l) for i, l in enumerate(lines) if REMINDER_RX.search(l)]
     if m:
         add("L06", f"{len(m)} per-turn reminder / budget-countdown cue(s)", [l for _, l in m[:3]], m[0][0], len(m))
+    # --- v0.3 L10-L13 (catalog regexes; per-line, low confidence)
+    for rid in ("L10", "L11", "L12", "L13"):
+        if rid in rules:
+            rx = re.compile(rules[rid]["regex"])
+            mm = [(i + 1, l) for i, l in enumerate(lines) if rx.search(l)]
+            if mm:
+                add(rid, f"{len(mm)} match(es) for {rules[rid]['name']}", [l for _, l in mm[:3]], mm[0][0], len(mm))
     # --- L08 prompt-only boundary
     prose = [(ln, s) for ln, s in strings if GUARD_PROSE_RX.search(s)]
     if prose and not bound:

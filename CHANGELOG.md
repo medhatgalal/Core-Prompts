@@ -1,6 +1,7 @@
 ## Unreleased
 
 - Added the cross-harness scaffolding auditor from public PR #143. Optional model evaluations require explicit opt-in.
+- `engos-audit-harness` 0.3.0 (catalog 0.3.0): adds config rules H22-H28 (MCP tool-surface inventory with names only, missing minimal-change line as an ADD candidate, prose-only tool restriction, fail-open Grok Build guard hooks, prompt-audit parity patterns, broad ask-first rules, removed or deprecated config keys) and loop-code rules L10-L13 (read-before-edit gate, harness-owned planning tool, context reset or session rotation, cache-breaking system prompt). Updates H13, H14, H17-H19 and the stale-model pins to current vendor docs, and scans more files (nested `.claude/rules`, `.claude/output-styles`, Kiro agent and permission files, MCP configs, case-insensitive names). The Codex `project_doc_max_bytes` limit is read per root, `approval_policy = "never"` is reported as info, and only `failClosed: true` counts as a closed Grok hook. Tested: bundle tests, validate --strict --skip-schema, eval compile --check. Not tested: scans of live installed harnesses beyond the bundled fixtures.
 
 - Maintainers can update the shared writer and reviewer instructions for twelve skills in one fragment. Build, validation, and UAC check the expanded copies.
 - Refreshed the standalone intent-router catalog from canonical descriptors and added a drift check. It now includes Crew, Change Impact, Daily Update and the three GTD skills.

@@ -1,6 +1,6 @@
 """# harness-audit: ignore
 Run: python3 -m unittest discover -s tests -v   (stdlib only, offline, spends nothing)."""
-import atexit, datetime, hashlib, io, json, os, shutil, subprocess, sys, tempfile, unittest, contextlib
+import atexit, datetime, hashlib, io, json, os, re, shutil, subprocess, sys, tempfile, unittest, contextlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -127,12 +127,178 @@ class LoopRules(unittest.TestCase):
 
     def test_catalog_complete(self):
         R = scanner.load_rules()
-        self.assertEqual(R["catalog_version"], "0.2.0")
-        self.assertEqual([r["id"] for r in R["loop_rules"]], [f"L0{i}" for i in range(1, 10)])
+        self.assertEqual(R["catalog_version"], "0.3.0")
+        self.assertEqual([r["id"] for r in R["loop_rules"]], [f"L0{i}" for i in range(1, 10)] + ["L10", "L11", "L12", "L13"])
         for r in R["loop_rules"] + R["rules"]:
             for k in ("id", "name", "class", "severity", "why", "fix"):
                 self.assertIn(k, r)
             self.assertIn(r["class"], "ABCD")
+
+
+class V03Rules(unittest.TestCase):
+    """Rules added by the 2026-12-06 research refresh. Each test builds a tiny tree in a scratch dir."""
+
+    def tree(self, files):
+        d = scratch()
+        for rel, body in files.items():
+            p = os.path.join(d, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p, "w").write(body)
+        return scanner.scan([d], datetime.date(2026, 12, 6), grok_inspect=False, code=True)
+
+    def tree_dir(self, files):
+        d = scratch()
+        for rel, body in files.items():
+            p = os.path.join(d, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p, "w").write(body)
+        return d
+
+    def ids(self, res, name=None):
+        return {f["rule"] for f in res["findings"] if name is None or os.path.basename(f["file"]) == name}
+
+    def test_h22_lists_names_only(self):
+        res = self.tree({".mcp.json": json.dumps({"mcpServers": {"alpha": {"command": "x", "env": {"TOKEN": "sk-SECRETSECRETSECRET1234"}}, "beta": {"url": "https://h"}}})})
+        f = [x for x in res["findings"] if x["rule"] == "H22"][0]
+        self.assertIn("alpha", f["message"]); self.assertIn("beta", f["message"])
+        self.assertNotIn("SECRET", json.dumps(res["findings"]))
+
+    def test_h22_wildcard_tools(self):
+        res = self.tree({".kiro/agents/a.json": '{"name": "a", "tools": ["*"]}'})
+        self.assertIn("H22", self.ids(res, "a.json"))
+
+    def test_h23_add_candidate_only_when_missing(self):
+        self.assertIn("H23", self.ids(self.tree({"AGENTS.md": "# Repo\nRun make test.\n"})))
+        self.assertNotIn("H23", self.ids(self.tree({"AGENTS.md": "Make the smallest change that solves the task.\n"})))
+
+    def test_h24_prose_only_restriction(self):
+        res = self.tree({".claude/agents/r.md": "---\nname: r\ndescription: x\n---\nYou are read-only. Do not use write tools.\n"})
+        self.assertIn("H24", self.ids(res, "r.md"))
+        res = self.tree({".claude/agents/r.md": "---\nname: r\ntools: Read, Grep\n---\nYou are read-only.\n"})
+        self.assertNotIn("H24", self.ids(res, "r.md"))
+
+    def test_h25_fail_open_grok_hook(self):
+        body = '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "x"}]}]}}'
+        self.assertIn("H25", self.ids(self.tree({".grok/hooks/g.json": body}), "g.json"))
+        self.assertNotIn("H25", self.ids(self.tree({".grok/hooks/g.json": body.replace('"type"', '"failClosed": true, "type"')}), "g.json"))
+
+    def test_h26_and_h27(self):
+        res = self.tree({"AGENTS.md": "Always delegate to subagents.\nDouble-check your work before replying.\nAsk before any change that affects others.\n"})
+        self.assertTrue({"H26", "H27"} <= self.ids(res, "AGENTS.md"))
+
+    def test_h28_per_harness_keys(self):
+        self.assertIn("H28", self.ids(self.tree({".codex/config.toml": 'approval_policy = "untrusted"\n'}), "config.toml"))
+        self.assertIn("H28", self.ids(self.tree({".kiro/agents/k.json": '{"name": "k", "toolsSettings": {"shell": {}}}'}), "k.json"))
+        self.assertNotIn("H28", self.ids(self.tree({".codex/config.toml": 'approval_policy = "on-request"\n'}), "config.toml"))
+
+    def test_surfaces_case_and_nested_rules(self):
+        self.assertEqual(scanner.match_surface("Agents.md"), ("universal", "instruction"))
+        self.assertEqual(scanner.match_surface(".claude/rules/frontend/a.md"), ("claude", "instruction"))
+        self.assertEqual(scanner.match_surface(".kiro/settings/permissions.yaml"), ("kiro", "permission-config"))
+
+    def test_h13_codex_limit_read_from_config(self):
+        big = "x" * 40000
+        res = self.tree({"AGENTS.md": big})
+        self.assertIn("H13", self.ids(res, "AGENTS.md"))
+        res = self.tree({"AGENTS.md": big, ".codex/config.toml": "project_doc_max_bytes = 65536\n"})
+        self.assertNotIn("H13", self.ids(res, "AGENTS.md"))
+
+    def test_h13_claude_on_demand_cap(self):
+        res = self.tree({"sub/CLAUDE.md": "y" * 41000})
+        self.assertIn("H13", self.ids(res, "CLAUDE.md"))
+
+    def test_loop_rules_l10_to_l13(self):
+        res = self.tree({"app.py": "import anthropic\nTOOL = {'name': 'think'}\nDESC = 'You must first read the file before editing'\n"
+                                  "system_prompt = f'Today {datetime.now()}'\nrotate_session()\n"})
+        got = {f["rule"] for f in res["findings"] if f["file"].endswith("app.py")}
+        self.assertTrue({"L10", "L11", "L12", "L13"} <= got, got)
+
+    # --- regressions for the review of the 0.3.0 PR ---
+    def test_h13_codex_limit_is_per_root(self):
+        big = "x" * 40000
+        raised, default = self.tree_dir({"AGENTS.md": big, ".codex/config.toml": "project_doc_max_bytes = 65536\n"}), self.tree_dir({"AGENTS.md": big})
+        res = scanner.scan([raised, default], datetime.date(2026, 12, 6), grok_inspect=False)
+        paths = [f["file"] for f in res["findings"] if f["rule"] == "H13"]
+        self.assertTrue(paths, "default-limit root lost its H13 finding")
+        self.assertFalse(any(p.startswith(raised) for p in paths), paths)
+        self.assertTrue(any(p.startswith(default) for p in paths), paths)
+
+    def test_h13_is_case_insensitive(self):
+        res = self.tree({"agents.md": "x" * 40000})
+        self.assertIn("H13", self.ids(res, "agents.md"))
+        res = self.tree({"Agents.md": "x" * 20000, "AGENTS.override.md": "y" * 20000})
+        self.assertIn("H13", {f["rule"] for f in res["findings"]})
+
+    def test_h13_codex_limit_counts_bytes_and_says_so(self):
+        res = self.tree({"AGENTS.md": "\u00e9" * 20000})
+        msgs = [f["message"] for f in res["findings"] if f["rule"] == "H13"]
+        self.assertTrue(msgs and all("bytes" in m for m in msgs), msgs)
+        res = self.tree({"sub/CLAUDE.md": "y" * 41000})
+        self.assertTrue(all("chars" in f["message"] for f in res["findings"] if f["rule"] == "H13"))
+
+    def test_h13_claude_cap_applies_to_output_styles(self):
+        res = self.tree({".claude/output-styles/long.md": "z" * 41000})
+        self.assertIn("H13", self.ids(res, "long.md"))
+
+    def test_h25_only_failclosed_true_counts(self):
+        def hook(extra):
+            return json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [dict({"type": "command", "command": "x"}, **extra)]}]}})
+        self.assertIn("H25", self.ids(self.tree({".grok/hooks/g.json": hook({"failClosed": False})}), "g.json"))
+        self.assertNotIn("H25", self.ids(self.tree({".grok/hooks/g.json": hook({"failClosed": True})}), "g.json"))
+        mixed = {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "a", "failClosed": True}, {"type": "command", "command": "b"}]}]}}
+        self.assertIn("H25", self.ids(self.tree({".grok/hooks/g.json": json.dumps(mixed)}), "g.json"))
+
+    def test_h17_approval_never_is_info_but_real_bypass_stays_high(self):
+        res = self.tree({".codex/config.toml": 'approval_policy = "never"\n'})
+        h17 = [f for f in res["findings"] if f["rule"] == "H17"]
+        self.assertEqual([f["severity"] for f in h17], ["info"])
+        res = self.tree({".codex/config.toml": 'approval_policy = "never"\nsandbox_mode = "danger-full-access"\n'})
+        self.assertEqual(sorted(f["severity"] for f in res["findings"] if f["rule"] == "H17"), ["high", "info"])
+        res = self.tree({".claude/settings.json": '{"permissions": {"defaultMode": "bypassPermissions"}}'})
+        self.assertEqual([f["severity"] for f in res["findings"] if f["rule"] == "H17"], ["high"])
+
+    def test_h23_regex_is_narrow(self):
+        for ok in ("Make the smallest change that solves the task.", "Never add tests unless asked.", "Do not add docs unless the task requires them."):
+            self.assertNotIn("H23", self.ids(self.tree({"AGENTS.md": ok + "\n"})), ok)
+        for bad in ("Run the linter unless the task says otherwise.", "Deploy unless asked to wait."):
+            self.assertIn("H23", self.ids(self.tree({"AGENTS.md": bad + "\n"})), bad)
+
+    def test_stale_pins_do_not_flag_bare_gpt5(self):
+        R = scanner.load_rules()
+        rx = re.compile(R["stale_model_pins"])
+        self.assertIsNone(rx.search("model = gpt-5"))
+        self.assertIsNotNone(rx.search("model = gpt-5.6-sol"))
+
+    def test_catalog_h22_to_h28_shape(self):
+        R = scanner.load_rules()
+        by = {r["id"]: r for r in R["rules"]}
+        self.assertEqual([f"H{i}" for i in range(22, 29)], [i for i in by if int(i[1:]) >= 22])
+        for rid in ("H22", "H23", "H24", "H25", "H26", "H27", "H28"):
+            r = by[rid]
+            for k in ("name", "class", "severity", "confidence", "scope", "what", "why", "fix", "source"):
+                self.assertIn(k, r, (rid, k))
+            self.assertIn(r["severity"], ("info", "low", "medium", "high"))
+            self.assertTrue(r["source"] and all(u.startswith("https://") for u in r["source"]), rid)
+            for key in ("regex",):
+                if key in r:
+                    re.compile(r[key])
+            for rx in (r.get("patterns") or {}).values():
+                re.compile(rx)
+        self.assertEqual(by["H23"]["severity"], "info")
+
+    def test_loop_rules_l10_to_l13_negative(self):
+        res = self.tree({"app.py": "import anthropic\nNAME = 'thinker'\nlog = 'read the docs before you ship'\n"
+                                  "system_prompt = 'You are a helper.'\nstart_time = datetime.now()\nreset_password()\n"})
+        got = {f["rule"] for f in res["findings"] if f["file"].endswith("app.py")}
+        self.assertFalse({"L10", "L11", "L12", "L13"} & got, got)
+
+    def test_scanned_tree_unchanged(self):
+        d = scratch()
+        open(os.path.join(d, "AGENTS.md"), "w").write("Always delegate.\n")
+        open(os.path.join(d, ".mcp.json"), "w").write('{"mcpServers": {"a": {}}}')
+        before = tree_hash(d)
+        scanner.scan([d], datetime.date(2026, 12, 6), grok_inspect=False)
+        self.assertEqual(before, tree_hash(d))
 
 
 class GrokInspect(unittest.TestCase):
