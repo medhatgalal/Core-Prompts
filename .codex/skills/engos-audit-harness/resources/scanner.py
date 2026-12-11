@@ -17,6 +17,8 @@ Usage:
 """
 import argparse, datetime, difflib, fnmatch, hashlib, json, os, re, sys
 from collections import defaultdict
+from pathlib import Path
+import tomllib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -39,6 +41,12 @@ SURFACES = [
     ("codex", "instruction", "**/AGENTS.override.md"), ("universal", "instruction", "**/AGENTS.md"),
     ("codex", "permission-config", "**/.codex/config.toml"), ("codex", "hook-config", "**/.codex/hooks.json"),
     ("codex", "permission-config", "**/.codex/rules/*.rules"), ("universal", "skill", "**/.agents/skills/*/SKILL.md"),
+    ("grok-build", "instruction", "**/AGENT.md"), ("claude", "instruction", "**/.claude/rules/**/*.md"),
+    ("claude", "instruction", "**/.claude/output-styles/*.md"), ("kiro", "agent-config", "**/.kiro/agents/*.md"),
+    ("kiro", "permission-config", "**/.kiro/settings/permissions.yaml"),
+    ("kiro", "permission-config", "**/.kiro/workspace-roots/*/permissions.yaml"),
+    ("mcp", "mcp-config", "**/.mcp.json"), ("mcp", "mcp-config", "**/.cursor/mcp.json"),
+    ("kiro", "mcp-config", "**/.kiro/settings/mcp.json"),
     ("grok-build", "instruction", "**/.grok/rules/*.md"), ("grok-build", "skill", "**/.grok/skills/*/SKILL.md"),
     ("grok-build", "hook-config", "**/.grok/hooks/*.json"), ("grok-build", "permission-config", "**/.grok/config.toml"),
     ("cursor", "instruction", "**/.cursor/rules/*.mdc"), ("cursor", "instruction", "**/.cursor/rules/*.md"),
@@ -76,9 +84,9 @@ def snippet(s, n=120):
 
 def match_surface(rel):
     for harness, role, pat in SURFACES:
-        p = pat
-        regex = re.escape(p).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
-        if re.fullmatch(regex, rel):
+        regex = re.escape(pat).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+        conventional_instruction = pat in ("**/AGENTS.md", "**/AGENTS.override.md", "**/AGENT.md", "**/CLAUDE.md", "**/CLAUDE.local.md")
+        if re.fullmatch(regex, rel, re.I if conventional_instruction else 0):
             return harness, role
     return None
 
@@ -207,7 +215,7 @@ def extract_text(f):
         f["meta"] = {"description_chars": len(desc), "body_tokens": est_tokens(body)}
         f["desc"] = desc
         return raw, desc  # only the description is always loaded
-    if role in ("permission-config", "hook-config"):
+    if role in ("permission-config", "hook-config", "mcp-config"):
         return raw, ""
     fm, body = split_frontmatter(raw) if p.endswith(".mdc") else ("", raw)
     return raw, raw
@@ -226,11 +234,150 @@ def norm_line(l):
     return re.sub(r"\s+", " ", l)
 
 
+NEVER_RX = re.compile(r"(?i)approval_policy\s*=\s*\"never\"")
+
+
+def structured_config(f):
+    role = f.get("role")
+    suffix = os.path.splitext(f["path"])[1].lower()
+    return role in ("permission-config", "hook-config", "mcp-config") or (
+        role in ("agent-config", "profile", "routine") and suffix in (".json", ".jsonc", ".toml", ".yaml", ".yml")
+    )
+
+
 def finding(rid, rules_by_id, f, msg, evidence=None, line=None, count=None, sev=None, conf=None):
     r = rules_by_id[rid]
+    # H28 supplies allowlisted key matches. Other config excerpts can include values.
+    if structured_config(f) and rid != "H28":
+        evidence = None
     return {"rule": rid, "name": r["name"], "class": r["class"], "severity": sev or r["severity"],
             "confidence": conf or r["confidence"], "file": f["path"], "line": line, "count": count,
             "message": msg, "evidence": [snippet(e) for e in (evidence or [])][:4], "fix": r["fix"]}
+
+
+
+def _fail_open_guard_hooks(text):
+    """Count PreToolUse/UserPromptSubmit hooks that are not fail-closed. Only `failClosed: true`
+    (or `onFailure: block`) counts as set; `failClosed: false` is still fail-open."""
+    def closed(d):
+        return d.get("failClosed") is True or d.get("onFailure") == "block"
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    if isinstance(data, dict) and isinstance(data.get("hooks"), dict):
+        n = 0
+        for ev, groups in data["hooks"].items():
+            if ev.lower() not in ("pretooluse", "userpromptsubmit") or not isinstance(groups, list):
+                continue
+            for g in groups:
+                if not isinstance(g, dict):
+                    continue
+                inner = g.get("hooks") if isinstance(g.get("hooks"), list) else [g]
+                for h in inner:
+                    if isinstance(h, dict) and not (closed(h) or closed(g)):
+                        n += 1
+        return n
+    if re.search(r"PreToolUse|UserPromptSubmit", text, re.IGNORECASE) and not re.search(r"failClosed\"?\s*[:=]\s*true|onFailure\"?\s*[:=]\s*\"?block", text):
+        return 1
+    return 0
+
+
+def _jsonc_text(text):
+    """Preserve quoted strings while removing comments and optional final commas."""
+    string = r'"(?:[^"\\]|\\.)*"'
+    comments = re.compile(string + r'|//[^\r\n]*|/\*.*?\*/', re.DOTALL)
+    text = comments.sub(lambda m: m[0] if m[0].startswith('"') else ' ', text)
+    trailing = re.compile(string + r'|,(?=\s*[}\]])')
+    return trailing.sub(lambda m: m[0] if m[0].startswith('"') else '', text)
+
+
+def _mcp_server_names(f, text):
+    """Server NAMES only. JSON: keys of mcpServers / mcp. TOML: [mcp_servers.NAME] tables. Never returns values."""
+    names = []
+    if f["path"].endswith((".json", ".jsonc")):
+        try:
+            d = json.loads(_jsonc_text(text) if f["path"].endswith(".jsonc") else text)
+        except ValueError:
+            return None
+        if not isinstance(d, dict):
+            return None
+        for k in ("mcpServers", "mcp"):
+            if isinstance(d.get(k), dict):
+                names += [str(n) for n in d[k]]
+    elif f["path"].endswith(".toml"):
+        names = re.findall(r'(?m)^\s*\[mcp_servers\.("?[A-Za-z0-9_-]+"?)\]', text)
+    return sorted(set(names))
+
+
+def _v03_rules(files, texts, rules):
+    out = []
+    # H22 MCP inventory + wildcard tools
+    for f in files:
+        text = texts[f["real"]][0] if f["real"] in texts else ""
+        if "H22" in rules and f["role"] in ("mcp-config", "permission-config") and text:
+            names = _mcp_server_names(f, text)
+            if names is None:
+                out.append(finding("H22", rules, f, "could not inventory MCP names: expected a JSON object", conf="high"))
+            elif names:
+                out.append(finding("H22", rules, f, f"{len(names)} MCP server(s) configured: {', '.join(names[:12])}{' ...' if len(names) > 12 else ''} (names only; last-use unknown)", None, None, len(names)))
+        if "H22" in rules and f["role"] == "agent-config" and re.search(rules["H22"]["wildcard_regex"], text):
+            out.append(finding("H22", rules, f, "wildcard tool grant (\"*\" or @builtin) in an agent config: every tool definition is sent", None, None, 1))
+    # H23 minimal-change line (root-level AGENTS.md / CLAUDE.md only; ADD candidate)
+    if "H23" in rules:
+        by_root = defaultdict(list)
+        for f in files:
+            if f["role"] == "instruction" and os.path.basename(f["path"]).lower() in ("agents.md", "claude.md") and os.path.dirname(f["path"]) == f["root"]:
+                by_root[f["root"]].append(f)
+        for root, fs in by_root.items():
+            if not any(re.search(rules["H23"]["regex"], texts[f["real"]][0]) for f in fs):
+                out.append(finding("H23", rules, fs[0], "no minimal-change guidance in this root's AGENTS.md/CLAUDE.md: ADD candidate (measure; author-reported effect, arXiv 2612.04613)"))
+    for f in files:
+        text = texts[f["real"]][0] if f["real"] in texts else ""
+        if not text:
+            continue
+        ls = lines_of(text)
+        # H24 prose-only tool restriction (agent definitions only)
+        if "H24" in rules and f["role"] == "agent-config":
+            m = [(n, l) for n, l in ls if re.search(rules["H24"]["regex"], l)]
+            structural = re.search(r'(?im)^(tools|disallowedTools|permission|permissions)\s*:|"(tools|excludedTools|permissions)"\s*:', text)
+            if m and not structural:
+                out.append(finding("H24", rules, f, f"{len(m)} read-only / do-not-use-tool line(s) and no tools, disallowedTools, excludedTools or permissions block in the same file",
+                                   [around(l, rules["H24"]["regex"]) for _, l in m[:3]], m[0][0], len(m)))
+        # H25 fail-open guard hook (Grok Build)
+        native_hook = f["harness"] == "grok-build" and f["role"] == "hook-config"
+        compatible_hook = (
+            (f["harness"] == "cursor" and f["role"] == "hook-config")
+            or f["path"].endswith("/.claude/settings.json")
+        )
+        if "H25" in rules and (native_hook or compatible_hook):
+            open_hooks = _fail_open_guard_hooks(text)
+            if open_hooks:
+                scope = "" if native_hook else " if Grok Build loads this compatibility file"
+                out.append(finding("H25", rules, f, f"{open_hooks} PreToolUse/UserPromptSubmit hook(s) without a fail-closed setting{scope}", count=open_hooks))
+        # H26 prompt-audit parity patterns / H27 broad ask-first
+        if f["role"] in ("instruction", "skill", "agent-config", "profile", "routine"):
+            if "H26" in rules:
+                hits = {k: [(n, l) for n, l in ls if re.search(rx, l)] for k, rx in rules["H26"]["patterns"].items()}
+                tot = sum(len(v) for v in hits.values())
+                if tot:
+                    parts = ", ".join(f"{k}={len(v)}" for k, v in hits.items() if v)
+                    first = min(v[0][0] for v in hits.values() if v)
+                    ev = [l for v in hits.values() for _, l in v[:1]][:3]
+                    out.append(finding("H26", rules, f, f"{tot} prompt-audit pattern line(s) ({parts})", ev, first, tot))
+            if "H27" in rules and f["role"] in ("instruction", "agent-config", "profile"):
+                m = [(n, l) for n, l in ls if re.search(rules["H27"]["regex"], l)]
+                if m:
+                    out.append(finding("H27", rules, f, f"{len(m)} category-scoped ask-first line(s): KEEP, name the actions", [around(l, rules["H27"]["regex"]) for _, l in m[:3]], m[0][0], len(m)))
+        # H28 removed / deprecated keys (per harness)
+        if "H28" in rules and f["role"] in ("permission-config", "agent-config"):
+            rx = rules["H28"]["patterns"].get(f["harness"])
+            if rx:
+                matches = [(n, match.group()) for n, line in ls for match in re.finditer(rx, line)]
+                if matches:
+                    out.append(finding("H28", rules, f, f"{len(matches)} removed/deprecated {f['harness']} config key(s)/value(s)",
+                                       [key for _, key in matches[:3]], matches[0][0], len(matches)))
+    return out
 
 
 def scan(roots, today, max_findings=0, target_model=None, include_third_party=False, extra_md_dirs=(),
@@ -345,6 +492,12 @@ def scan(roots, today, max_findings=0, target_model=None, include_third_party=Fa
             for rid in ("H17", "H18"):
                 rx = re.compile(rules[rid]["regex"])
                 m = [(n, l) for n, l in ls if rx.search(l)]
+                if rid == "H17":
+                    # approval_policy = "never" is the documented setting for non-interactive Codex runs: info, not high.
+                    nv = [(n, l) for n, l in m if NEVER_RX.search(l) and not rx.search(NEVER_RX.sub("", l))]
+                    m = [x for x in m if x not in nv]
+                    if nv:
+                        findings.append(finding(rid, rules, f, f"{len(nv)} approval_policy = \"never\" line(s): expected for non-interactive Codex runs; check it is not an interactive profile", [l for _, l in nv[:3]], nv[0][0], len(nv), sev="info"))
                 if m:
                     findings.append(finding(rid, rules, f, f"{len(m)} matching config lines", [l for _, l in m[:3]], m[0][0], len(m)))
 
@@ -352,7 +505,7 @@ def scan(roots, today, max_findings=0, target_model=None, include_third_party=Fa
     # H07 duplicates
     occ = defaultdict(set)
     for f in files:
-        if f["role"] in ("permission-config", "hook-config"):
+        if structured_config(f):
             continue
         for n, l in lines_of(texts[f["real"]][0]):
             nl = norm_line(l)
@@ -400,43 +553,69 @@ def scan(roots, today, max_findings=0, target_model=None, include_third_party=Fa
             ext = os.path.splitext(f["path"])[1]
             msg = ("plain .md in .cursor/rules: ignored by the Grok Build Agents Window, loaded in full by the Terminal UI" if ext == ".md"
                    else ".mdc in .cursor/rules: used by the Agents Window; the Grok Build Terminal UI does not read .mdc (docs.grok.com, Nov 23 2026)")
+            if ext == ".md" and re.match(r"\s*---[\s\S]{0,400}?(alwaysApply|globs)\s*:", texts[f["real"]][0]):
+                msg += "; its globs/alwaysApply frontmatter is stripped there, so the rule loads in every session"
             findings.append(finding("H19", rules, f, msg))
 
     # H14 AGENTS.md vs CLAUDE.md
     bydir = defaultdict(dict)
     for f in files:
-        bn = os.path.basename(f["path"])
-        if bn in ("AGENTS.md", "CLAUDE.md"):
+        bn = os.path.basename(f["path"]).lower()
+        if bn in ("agents.md", "claude.md"):
             bydir[os.path.dirname(f["path"])][bn] = f
     for d, m in bydir.items():
         if len(m) == 2:
-            a, c = m["AGENTS.md"], m["CLAUDE.md"]
+            a, c = m["agents.md"], m["claude.md"]
             ta, tc = texts[a["real"]][0], texts[c["real"]][0]
             if a["real"] != c["real"] and ta.strip() != tc.strip() and not re.search(r"@AGENTS\.md|AGENTS\.md", tc[:600]):
                 sa, sc = set(map(norm_line, ta.splitlines())), set(map(norm_line, tc.splitlines()))
                 findings.append(finding("H14", rules, c, f"differs from sibling AGENTS.md ({len(sa & sc)} shared lines of {len(sc)}); no import/link",
                                         [a["path"]], None, None))
 
-    # H13 native limits
-    codex_chain = [f for f in files if os.path.basename(f["path"]) in ("AGENTS.md", "AGENTS.override.md")]
-    bytes_by_root = defaultdict(int)
-    for f in codex_chain:
-        bytes_by_root[f["root"]] += f["raw_chars"]
-    for root, b in bytes_by_root.items():
-        if b > 32 * 1024:
-            f0 = next(x for x in codex_chain if x["root"] == root)
-            findings.append(finding("H13", rules, f0, f"AGENTS.md files under this root total {b} bytes; Codex default project_doc_max_bytes is 32768 per chain (only matters if they sit on one cwd path)", None, None, b, conf="low"))
+    # H13: trace instruction ancestors only within each scanned root.
+    limits = {}
+    instructions = {}
+    for entry in files:
+        path = Path(entry["path"])
+        root = Path(entry["root"])
+        if entry["harness"] == "codex" and path.name == "config.toml":
+            try:
+                limit = tomllib.loads(texts[entry["real"]][0]).get("project_doc_max_bytes")
+            except tomllib.TOMLDecodeError:
+                continue
+            if type(limit) is int and limit >= 0:
+                limits[root, path.parent.parent] = limit
+        elif path.name.lower() in ("agents.md", "agents.override.md") and texts[entry["real"]][0].strip():
+            key = (root, path.parent)
+            if key not in instructions or path.name.lower() == "agents.override.md":
+                instructions[key] = entry
+
+    for root, directory in sorted(instructions.keys() | limits.keys()):
+        chain = [directory, *directory.parents]
+        chain = chain[:chain.index(root) + 1]
+        limit = next((limits[root, d] for d in chain if (root, d) in limits), 32 * 1024)
+        entries = [instructions[root, d] for d in chain if (root, d) in instructions]
+        if not entries:
+            continue
+        sizes = [len(texts[item["real"]][0].encode("utf-8")) for item in entries]
+        total = sum(sizes)
+        if total > limit:
+            context = directory.relative_to(root)
+            single = sizes[0] > limit
+            findings.append(finding("H13", rules, entries[0],
+                                    f"Instruction files for {context} use {total} bytes; the budget is {limit} bytes",
+                                    count=total, sev="high" if single else None, conf="high" if single else "low"))
     for f in files:
-        if f["harness"] == "codex" or os.path.basename(f["path"]) == "AGENTS.md":
-            if f["raw_chars"] > 32 * 1024:
-                findings.append(finding("H13", rules, f, f"{f['raw_chars']} bytes alone exceeds Codex's 32 KiB default project_doc_max_bytes; the tail is not loaded unless the limit was raised", None, None, f["raw_chars"], sev="high", conf="high"))
+        if (f["harness"] == "claude" and f["role"] == "instruction" and f["raw_chars"] > 40000
+                and not (os.path.basename(f["path"]).lower() == "claude.md" and os.path.dirname(f["path"]) == f["root"])):
+            findings.append(finding("H13", rules, f, f"{f['raw_chars']} chars; Claude Code sends only the start of an on-demand file over 40,000 chars on a 200K window (150,000 on a 1M window for later models)", None, None, f["raw_chars"], sev="medium", conf="low" if "/output-styles/" in f["path"] else "medium"))
         if f["harness"] == "kiro" and f["role"] == "instruction" and f["raw_chars"] > 50000:
             findings.append(finding("H13", rules, f, f"{f['raw_chars']} chars; Kiro truncates one file resource at 50,000 chars", None, None, f["raw_chars"], sev="high", conf="high"))
 
     # H10 heuristic contradictions
     pos, neg = defaultdict(list), defaultdict(list)
     for f in files:
-        if f["role"] in ("permission-config", "hook-config"):
+        if structured_config(f):
             continue
         for n, l in lines_of(texts[f["real"]][0]):
             ll = l.lower()
@@ -478,6 +657,9 @@ def scan(roots, today, max_findings=0, target_model=None, include_third_party=Fa
             f0 = next(f for f in rf if f.get('prose_guardrails') and f['harness'] != 'grok-bot')
             findings.append(finding("H16", rules, f0, f"{prose} prose guardrail lines across {len(rf)} files in this scan root, 0 hook/permission configs found in the scanned paths", None, None, prose))
 
+
+    # ---- v0.3: research-refresh rules H22-H28 (names only for MCP; values are never read into findings)
+    findings.extend(_v03_rules(files, texts, rules))
     # ---- v0.2: loop-code rules (L01-L09), read-only text analysis
     code_files = []
     if code:
@@ -730,7 +912,7 @@ def self_test():
         shutil.rmtree(d, ignore_errors=True)
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("roots", nargs="*")
     ap.add_argument("--out"); ap.add_argument("--json", action="store_true")
@@ -741,7 +923,7 @@ def main():
     ap.add_argument("--no-code", action="store_true", help="skip loop-code rules L01-L09")
     ap.add_argument("--grok-inspect", action="store_true", help="run `grok inspect --json` when grok is on PATH; never passes --trust")
     ap.add_argument("--grok-inspect-file", help="use a saved `grok inspect --json` output instead of running grok")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     if a.self_test:
         return self_test()
     if not a.roots:

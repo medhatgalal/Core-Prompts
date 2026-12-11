@@ -397,7 +397,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd")
     for name in ("plan", "run", "validate"):
-        p = sp.add_parser(name)
+        p = sp.add_parser(name, allow_abbrev=False)
         p.add_argument("--tasks", required=True)
         if name != "validate":
             p.add_argument("--a", required=True, help="variant A dir (current harness files)")
