@@ -393,7 +393,7 @@
    "severity": "medium",
    "confidence": "medium",
    "scope": "hook-config",
-   "what": "A Grok Build PreToolUse or UserPromptSubmit hook with no `failClosed: true` (or `onFailure: block` in a Claude settings file).",
+   "what": "A Grok Build PreToolUse or UserPromptSubmit hook with no fail-closed setting, including supported Claude Code and Cursor compatibility files when loaded by Grok Build.",
    "why": "Grok Build hooks are fail-open: a timeout, crash or malformed output lets the tool call proceed, and only an explicit deny blocks (docs.grok.com hooks page). A guard that must hold fails silently when its script breaks. PreToolUse defaults to a 5 second timeout.",
    "fix": "For hooks whose job is to block an action, set `failClosed: true` and an explicit `timeout`; keep fail-open for logging and formatting hooks.",
    "source": [

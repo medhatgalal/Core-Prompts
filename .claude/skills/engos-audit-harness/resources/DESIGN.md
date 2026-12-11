@@ -53,7 +53,7 @@ Discovers files by harness path patterns, estimates always-loaded vs on-demand t
 H01 pressure language, H02 hedges, H03 forced step order (softened when payment/auth/destructive steps are present),
 H04 filler/trait lines, H05 iteration/budget caps, H06 near-duplicate agents, H07 duplicated lines across files,
 H08 stale facts (old dates, pinned model names, missing paths), H09 prose guardrails, H10 possible contradictions,
-H11 history narratives, H12 always-loaded size, H13 native limits (Codex `project_doc_max_bytes`, read per root and 32 KiB by default; Claude Code 40,000-char on-demand cap; Kiro 50,000 chars per file), H14 AGENTS.md vs CLAUDE.md,
+H11 history narratives, H12 always-loaded size, H13 native limits (Codex `project_doc_max_bytes`, nearest project setting on the scanned path, 32 KiB by default; Claude Code 40,000-char on-demand cap; Kiro 50,000 chars per file), H14 AGENTS.md vs CLAUDE.md,
 H15 skill description enumeration, H16 no structural guardrails in scope, H17 permissive permissions, H18 session-start injection,
 H19 Grok Build surface mismatch, H20 exists-but-not-loaded (from `grok inspect`), H21 reported-vs-estimated token mismatch,
 H22 MCP tool-surface inventory (names only), H23 missing minimal-change line (an ADD candidate), H24 prose-only tool restriction, H25 fail-open Grok Build guard hook,
@@ -81,7 +81,7 @@ loops around a model call, string literals for prompt scaffolding); TS/JS use re
 Limits: per-file heuristics (a boundary defined in another file looks missing to L08), TS/JS by regex, no cross-file call graph.
 
 ### (a3) `grok inspect --json` integration (v0.2: `grokinspect.py`)
-When `grok` is on PATH the scanner runs `grok inspect --json` (cwd = scan root, 25 s timeout, stdin closed, never `--trust`), parses the
+With `--grok-inspect` and `grok` on PATH, the scanner runs `grok inspect --json` (cwd = scan root, 25 s timeout, stdin closed, never `--trust`), parses the
 file list and token counts, and reports H20/H21 plus a Grok-reported-vs-estimated token table. When `grok` is missing it records "skipped" and why. Per the Grok Build CLI
 reference `grok inspect` shows rules (path + approximate token count), skills, plugins, hooks and MCP servers; skill entries carry `name`, `description`, `source`, `userInvocable`,
 and discovery entries `compatibilityStatus` (https://docs.grok.com/build/cli/reference). UNVERIFIED: the exact JSON key names for rules and

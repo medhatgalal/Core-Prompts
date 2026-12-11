@@ -163,6 +163,48 @@ class V03Rules(unittest.TestCase):
         self.assertIn("alpha", f["message"]); self.assertIn("beta", f["message"])
         self.assertNotIn("SECRET", json.dumps(res["findings"]))
 
+    def test_h22_malformed_root_does_not_stop_other_checks(self):
+        res = self.tree({".mcp.json": "[]", ".kiro/agents/a.json": '{"name": "a", "tools": ["*"]}'})
+        self.assertIn("H22", self.ids(res, ".mcp.json"))
+        self.assertIn("H22", self.ids(res, "a.json"))
+
+    def test_jsonc_inventory_handles_comments_urls_and_trailing_commas(self):
+        body = """
+        { // inventory
+          "mcp": {"docs": {"url": "https://example.com/path/*literal*/",}, /* hidden */},
+        }
+        """
+        res = self.tree({"opencode.jsonc": body})
+        matches = [item for item in res["findings"] if item["rule"] == "H22"]
+        self.assertEqual(len(matches), 1)
+        self.assertIn("docs", matches[0]["message"])
+        self.assertNotIn("example.com", json.dumps(matches))
+
+    def test_h13_uses_the_nearest_ancestor_config(self):
+        files = {
+            "AGENTS.md": "x" * 500,
+            "large/.codex/config.toml": "project_doc_max_bytes = 65536",
+            "large/AGENTS.md": "x" * 34000,
+            "small/.codex/config.toml": "project_doc_max_bytes = 1024",
+            "small/nested/AGENTS.md": "y" * 2000,
+        }
+        for pairs in (files.items(), reversed(list(files.items()))):
+            result = self.tree(dict(pairs))
+            high = [item for item in result["findings"] if item["rule"] == "H13" and item["confidence"] == "high"]
+            self.assertEqual(len(high), 1)
+            self.assertTrue(high[0]["file"].endswith("/small/nested/AGENTS.md"))
+
+    def test_h13_inherited_instructions_and_quoted_toml_limit(self):
+        result = self.tree({
+            "AGENTS.md": "x" * 2000,
+            "child/.codex/config.toml": '"project_doc_max_bytes" = 1_024',
+            "other/.codex/config.toml": '[settings]\nproject_doc_max_bytes = 12',
+        })
+        messages = [item["message"] for item in result["findings"] if item["rule"] == "H13"]
+        self.assertEqual(len(messages), 1)
+        self.assertIn("child", messages[0])
+        self.assertIn("1024 bytes", messages[0])
+
     def test_h22_wildcard_tools(self):
         res = self.tree({".kiro/agents/a.json": '{"name": "a", "tools": ["*"]}'})
         self.assertIn("H22", self.ids(res, "a.json"))
@@ -182,6 +224,17 @@ class V03Rules(unittest.TestCase):
         self.assertIn("H25", self.ids(self.tree({".grok/hooks/g.json": body}), "g.json"))
         self.assertNotIn("H25", self.ids(self.tree({".grok/hooks/g.json": body.replace('"type"', '"failClosed": true, "type"')}), "g.json"))
 
+    def test_h25_native_and_compatibility_settings(self):
+        for path, event in (
+            (".grok/hooks/guard.json", "UserPromptSubmit"),
+            (".claude/settings.json", "PreToolUse"),
+            (".cursor/hooks.json", "preToolUse"),
+        ):
+            for closed in (False, True):
+                with self.subTest(path=path, closed=closed):
+                    body = json.dumps({"hooks": {event: [{"command": "guard", "failClosed": closed}]}})
+                    self.assertEqual("H25" in self.ids(self.tree({path: body}), os.path.basename(path)), not closed)
+
     def test_h26_and_h27(self):
         res = self.tree({"AGENTS.md": "Always delegate to subagents.\nDouble-check your work before replying.\nAsk before any change that affects others.\n"})
         self.assertTrue({"H26", "H27"} <= self.ids(res, "AGENTS.md"))
@@ -191,8 +244,27 @@ class V03Rules(unittest.TestCase):
         self.assertIn("H28", self.ids(self.tree({".kiro/agents/k.json": '{"name": "k", "toolsSettings": {"shell": {}}}'}), "k.json"))
         self.assertNotIn("H28", self.ids(self.tree({".codex/config.toml": 'approval_policy = "on-request"\n'}), "config.toml"))
 
+    def test_h28_does_not_render_neighboring_config_values(self):
+        sentinel = "synthetic-private-header-value"
+        body = json.dumps({
+            "name": "k",
+            "toolsSettings": {},
+            "prompt": "You are read-only. Do not use write tools.",
+            "mcpServers": {"sample": {"env": {"TOKEN": sentinel}}},
+        })
+        fixture = self.tree_dir({".kiro/agents/k.json": body, ".kiro/agents/other.json": body})
+        for flags in ([], ["--json"]):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                scanner.main([fixture, *flags])
+            report = output.getvalue()
+            self.assertIn("H28", report)
+            self.assertIn("H24", report)
+            self.assertNotIn(sentinel, report)
+
     def test_surfaces_case_and_nested_rules(self):
         self.assertEqual(scanner.match_surface("Agents.md"), ("universal", "instruction"))
+        self.assertIsNone(scanner.match_surface(".CoDeX/CoNfIg.ToMl"))
         self.assertEqual(scanner.match_surface(".claude/rules/frontend/a.md"), ("claude", "instruction"))
         self.assertEqual(scanner.match_surface(".kiro/settings/permissions.yaml"), ("kiro", "permission-config"))
 
@@ -202,6 +274,12 @@ class V03Rules(unittest.TestCase):
         self.assertIn("H13", self.ids(res, "AGENTS.md"))
         res = self.tree({"AGENTS.md": big, ".codex/config.toml": "project_doc_max_bytes = 65536\n"})
         self.assertNotIn("H13", self.ids(res, "AGENTS.md"))
+
+    def test_h13_honors_lower_limit_and_only_checks_instruction_files(self):
+        config = "project_doc_max_bytes = 1024\n#" + "x" * 1200
+        res = self.tree({"AGENTS.md": "x" * 1200, ".codex/config.toml": config})
+        self.assertIn("H13", self.ids(res, "AGENTS.md"))
+        self.assertNotIn("H13", self.ids(res, "config.toml"))
 
     def test_h13_claude_on_demand_cap(self):
         res = self.tree({"sub/CLAUDE.md": "y" * 41000})
@@ -226,8 +304,10 @@ class V03Rules(unittest.TestCase):
     def test_h13_is_case_insensitive(self):
         res = self.tree({"agents.md": "x" * 40000})
         self.assertIn("H13", self.ids(res, "agents.md"))
-        res = self.tree({"Agents.md": "x" * 20000, "AGENTS.override.md": "y" * 20000})
-        self.assertIn("H13", {f["rule"] for f in res["findings"]})
+        res = self.tree({"Agents.md": "x" * 20000, "child/AGENTS.override.md": "y" * 20000})
+        self.assertIn("H13", self.ids(res))
+        same_dir = self.tree({"Agents.md": "x" * 20000, "AGENTS.override.md": "y" * 20000})
+        self.assertNotIn("H13", self.ids(same_dir))
 
     def test_h13_codex_limit_counts_bytes_and_says_so(self):
         res = self.tree({"AGENTS.md": "\u00e9" * 20000})
@@ -419,6 +499,11 @@ class EvalRun(unittest.TestCase):
         self.assertEqual(rc, 3)
         self.assertIn("--yes", err)
         self.assertEqual(calls, [])
+
+    def test_run_rejects_abbreviated_yes(self):
+        with self.assertRaises(SystemExit) as exc:
+            self.call("run", "--tasks", self.tasks, "--a", self.A, "--b", self.B, "--adapter", "mock", "--y")
+        self.assertEqual(exc.exception.code, 2)
 
     def test_unverified_adapters_off_by_default(self):
         for n in ("codex", "kiro", "opencode"):

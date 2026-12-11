@@ -43,4 +43,4 @@ Kiro, OpenCode and Grok Bot, estimates size, and flags old-model scaffolding fro
 - Regex heuristics; H10 (contradictions) and H09 (prose guardrails) are noisy by design, low confidence. Loop-code rules are per file: a boundary defined in another file looks missing to L08.
 - `grok inspect --json` key names are not fully documented: the parser is best-effort (UNVERIFIED) and has only met a fixture.
 - Eval adapters: only the command lines and output shapes in the docs; cost is UNKNOWN where the CLI does not report it.
-- Kiro `.kiro/settings/*` MCP files, Codex TOML permission semantics and OpenCode JSONC are matched by path/regex only.
+- The MCP inventory accepts OpenCode JSONC comments and trailing commas. Instruction budgets use the nearest applicable Codex project configuration and count one instruction file per directory. Kiro MCP and Codex permission checks remain heuristic.
